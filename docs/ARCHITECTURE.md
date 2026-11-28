@@ -35,7 +35,7 @@ flowchart LR
   end
   settingsR["settings.html (renderer)"]
   smtc["smtc.exe (C#)<br/>Windows media sessions"]
-  ctl["islandctl.exe (C#)<br/>Claude Code hooks"]
+  ctl["islandctl.exe (C#)<br/>Claude Code hooks, window focus"]
 
   tick --> win
   win <-- IPC --> island
@@ -50,11 +50,11 @@ flowchart LR
 
 | Process or window | Role |
 |---|---|
-| **Main** (`main.js`) | Polls the cursor, opens and closes the island, switches click-through, and owns the tray, settings, shelf store, media helper, activity hub and updater. |
+| **Main** (`main.js`) | Polls the cursor, opens and closes the island, switches click-through, and owns the tray, settings, shelf store, media helper, artist lookup, activity hub and updater. |
 | **Island window** (`island.html`, `preload.js`) | Frameless, transparent, always on top, `focusable: false`, `backgroundThrottling: true`, `setContentProtection(true)` in glass mode. Draws the notch on a canvas and hosts the pages. |
 | **Settings flyout** (`settings.html`, `settings-preload.js`) | A 360 px frameless window with `backgroundMaterial: 'acrylic'`, placed like Windows' own tray flyouts. Hides when it loses focus. |
 | **`smtc.exe`** (`media/smtc.cs`) | Child process that bridges the WinRT media APIs. Exits when its stdin closes. |
-| **`islandctl.exe`** (`activity/islandctl.cs`) | Run by Claude Code hooks. Also reads the foreground window and the Do Not Disturb state, and brings a terminal to the front. |
+| **`islandctl.exe`** (`activity/islandctl.cs`) | Run by Claude Code hooks. Main also runs it briefly to read the foreground window and the Do Not Disturb state, to bring a terminal to the front, and to bring the music player forward when the song name is clicked (`activate`). |
 
 All renderers use Electron's defaults: `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`. Each preload exposes a small `contextBridge` API (`window.island`, `window.settings`). No remote content is loaded.
 

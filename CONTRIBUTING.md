@@ -15,7 +15,7 @@ bun run start
 
 The first run downloads the Electron binary (~100 MB) and compiles `media/bin/smtc.exe` and `activity/bin/islandctl.exe`. If the installed app is running, quit it first (`island.exe --quit`): both copies share the single-instance lock and `%APPDATA%\island`.
 
-Artist names open Spotify's search until `media/artists.tsv` exists. `bun run artists` builds it: it downloads MusicBrainz's artist dump (about 1.7 GB, often at under 1 MB/s) into `%LOCALAPPDATA%\island-build\musicbrainz\`, checks it against the published SHA-256, and takes a few minutes to read it. It does nothing while the newest dump is the one already built.
+Artist names open Spotify's search until `media/artists.tsv` exists. `bun run artists` builds it: it downloads MusicBrainz's artist dump (about 1.7 GB, often at under 1 MB/s) into `%LOCALAPPDATA%\island-build\musicbrainz\`, checks it against the published SHA-256, and takes about 5 minutes to read it. A dropped download resumes. It does nothing while the newest dump is the one already built.
 
 ## Conventions
 
@@ -31,7 +31,7 @@ Artist names open Spotify's search until `media/artists.tsv` exists. `bun run ar
 
 There is no automated UI test suite yet; changes are verified on a real Windows desktop.
 
-- `node --check` every JS file you touched.
+- `bun run test` runs the unit tests (islandctl, Claude Code rules and hooks, the artist list and its build rules), and `node --check` every JS file you touched.
 - `ISLAND_DEBUG=1` logs open/close (with cursor coordinates), presses on the island, media state and shelf events to stdout.
 - `ISLAND_SHOT=out.png bun run dev` saves a capture of the island page 1.8 s after opening. In glass mode the island is excluded from normal screenshots, so composite this capture over a screenshot of the region behind it to see the real result.
 - `ISLAND_CSS="..."` injects CSS into the island page, e.g. to force a state for a screenshot.

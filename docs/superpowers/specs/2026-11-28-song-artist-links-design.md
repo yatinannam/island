@@ -16,7 +16,7 @@ On the Claude Code page, clicking a session jumps to its terminal. Yatin wants t
 
 - Song name: click brings the playing app's window to the front (restored if minimized). Any player Windows reports.
 - Artist name: click opens Spotify on that artist's profile when the artist is in a list shipped with the app; otherwise Spotify's search for the name. Spotify only.
-- Several artists: each name is its own link.
+- ~~Several artists: each name is its own link.~~ Spotify gives Windows only the first artist (see Must check), so there is one artist link.
 - Works for every user: no account, no developer app, no internet at runtime.
 
 ## Non-goals
@@ -36,7 +36,7 @@ On the Claude Code page, clicking a session jumps to its terminal. Yatin wants t
 
 1. **Spotify search only** (`spotify:search:<name>`): no data, no network; lands on the results page, the artist is the top result, one more click to the profile.
 2. **Live lookup** per artist (MusicBrainz): exact profile; names leave the PC, rate limits, slow first clicks. Rejected (above).
-3. **List shipped with the app** (picked by Yatin): a name -> Spotify artist ID table built from MusicBrainz's public-domain (CC0) data dump at release time. Instant, offline, private. Costs about 11 MB more per install and update (estimate), goes stale between releases, misses artists MusicBrainz doesn't know. Misses and shared names fall back to approach 1.
+3. **List shipped with the app** (picked by Yatin): a name -> Spotify artist ID table built from MusicBrainz's public-domain (CC0) data dump at release time. Instant, offline, private. Costs about 11 MB more per install and update (measured: the 0.6.0 installer is 10.9 MB bigger than 0.5.1's), goes stale between releases, misses artists MusicBrainz doesn't know. Misses and shared names fall back to approach 1.
 
 ## Data: the artist list
 
@@ -47,13 +47,13 @@ On the Claude Code page, clicking a session jumps to its terminal. Yatin wants t
 - **Conflicts:** a key that is a primary name of exactly one artist maps to that artist, even if it is another artist's alias. A key shared by several artists (as primary names, or only as aliases with no primary owner) is marked ambiguous and falls back to search. Same Spotify ID from duplicate entries is not a conflict.
 - **File:** `media/artists.tsv`, lines `key\tid` (`id` = 22 chars, or `*` for ambiguous), sorted by the UTF-8 bytes of the key; `media/artists-meta.json` holds the dump name, build date and counts. Both gitignored, built by `scripts/build-artists.js`, shipped as `resources/artists.tsv` (`extraResources`). NSIS compresses it in the installer.
 - **Build:** downloads `artist.tar.xz` into `%LOCALAPPDATA%\island-build\musicbrainz\<dump>\` (never inside the repo: it is in OneDrive), checks it against the dump's `SHA256SUMS`, reuses it while `LATEST` has not changed, streams `mbdump/artist` through Windows' `tar.exe` (bsdtar with liblzma, checked), parses only lines containing `open.spotify.com/artist/`. `bun run artists` runs it; `bun run dist` runs it too and fails if no list exists, warns and keeps the old list if the download fails.
-- **Lookup at runtime:** binary search over the file with small `fs.readSync` calls, no full load *(my call: keeps the always-running app's memory flat; lookups happen once per song change)*.
+- **Lookup at runtime:** binary search over the file by byte offset with small `fs.readSync` calls (about 25 reads of 512 bytes, 0.2 ms), no index and nothing kept in memory *(my call: keeps the always-running app's memory flat; lookups happen once per song change)*. A first version kept a sampled index and scanned the whole file once on the main thread (about 44 ms); the review replaced it.
 
 ## Behavior
 
 - **Song name:** the title text is a link for any player that reported an app id. Click: main runs `islandctl activate <app id>`. It finds the app's top-level window, front-most first, by the window's AppUserModelID, the packaged process's AppUserModelID, or the exe name (`Spotify.exe`, `chrome.exe` for `Chrome`, `msedge.exe` for `MSEdge`), restores it if minimized and focuses it with the existing `Focus` code. No window found: a packaged app is activated through `IApplicationActivationManager`; for Spotify, main falls back to opening `spotify:`. Yatin's Spotify is the Store app, AUMID `SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify`; the classic installer reports `Spotify.exe`.
 - **Artist names:** only when the playing app is Spotify (`/spotify/i` on the app id). Main resolves the artist text when the media state changes (cached per artist string), and sends `artists: [{ name, id }]` with the state. ~~Split on `", "`, joining neighbors greedily when the joined text is a known key.~~ Changed while building: Spotify gives Windows only the first artist (below), so the whole text is one name and is never split. Click sends the index; main uses its own copy of the state, opens `spotify:artist:<id>` (id must match `^[0-9A-Za-z]{22}$`) or `spotify:search:<encoded name>`.
-- **Look:** names keep their current color and size. Hover: underline (1px, 2.5px offset) and full brightness; pointer cursor. Commas between artists are not clickable. Title and artists are separate inline spans so long names keep their ellipsis.
+- **Look:** names keep their current color and size. Hover: underline (1px, 2.5px offset) and full brightness; pointer cursor; a tooltip (`Open Spotify`, `Open <artist> in Spotify`). Title and artist are separate inline spans so long names keep their ellipsis.
 - **The island stays open** after a click (the cursor is still on it); the app comes up behind it.
 - **Log:** `open-player <app id> ok|failed|none`, `open-artist profile|search` (no names).
 
@@ -62,8 +62,8 @@ On the Claude Code page, clicking a session jumps to its terminal. Yatin wants t
 - How Spotify writes several artists in Windows' media info. **Checked 2026-11-28:** only the first artist ("Lifestyle", credited in Spotify to "AP Dhillon, Shinda Kahlon", reports `artist: "AP Dhillon"`).
 - That `spotify:artist:<id>` and `spotify:search:<name>` open the right view in today's Spotify and bring it forward. **Checked:** the profile opens; the search opens with the artist as the top result. `%20` shows as `+` in Spotify's search box (results are right); a raw space cuts the query at the space.
 - The song name with Spotify behind other windows (`ok`), minimized (`ok`, restored) and hidden as in the tray (`launched` through `IApplicationActivationManager`, window shown). **Checked**, all brought it to the front.
-- That the hover tooltip (`title` attribute) shows in the non-focusable island window; drop it if not.
-- The real list's size, key count and share of ambiguous keys; spot-check 20 artists, Indian artists included.
+- That the hover tooltip (`title` attribute) shows in the non-focusable island window; drop it if not. **Kept:** Yatin tried the installed 0.6.0 with his mouse and called it "perfect".
+- The real list's size, key count and share of ambiguous keys; spot-check 20 artists, Indian artists included. **Checked** (dump of 2026-11-25): 473,929 artists, 569,984 names, 18.9 MB, 6.7% of names open search. All 10 IDs from MusicBrainz's live API match, and the 28 single-profile artists tried (Yatin's Spotify queue included) all have an ID.
 
 ## Not testable on Yatin's machine
 

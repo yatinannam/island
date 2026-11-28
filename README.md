@@ -118,16 +118,16 @@ The only network traffic is the update check: every 6 hours the app asks GitHub 
 
 ## How it works
 
-The app is built on Electron. A main process polls the cursor and opens the island; a single transparent, click-through window draws it on a canvas, including its own glass, since Windows cannot blur behind a non-rectangular window. Two small C# helpers, compiled with the C# compiler that ships with Windows, read Windows' media sessions, and receive Claude Code's hooks and bring windows to the front.
+The app is built on Electron. A main process polls the cursor and opens the island; a single transparent, click-through window draws it on a canvas, including its own glass, since Windows cannot blur behind a non-rectangular window. Two small C# helpers, compiled with the C# compiler that ships with Windows, do what Electron can't: one reads Windows' media sessions; the other receives Claude Code's hooks and brings a window to the front (a session's terminal, or the music player when you click the song name). Artist links come from a list built from MusicBrainz data that ships with the app.
 
 ```mermaid
 flowchart LR
   main["Main process<br/>cursor, windows, tray, stores"] <-- IPC --> island["Island window<br/>canvas glass and pages"]
   smtc["smtc.exe<br/>media sessions"] <-- "JSON lines" --> main
-  ctl["islandctl.exe<br/>Claude Code hooks"] -- "named pipe" --> main
+  ctl["islandctl.exe<br/>Claude Code hooks, window focus"] -- "named pipe" --> main
 ```
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) covers the design in detail: the window and input handling, glass rendering, the media bridge, the equalizer, swiping, the shelf, the Claude Code hooks, the settings file and the IPC channels.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) covers the design in detail: the window and input handling, glass rendering, the media bridge and the song and artist links, the equalizer, swiping, the shelf, the Claude Code hooks, the settings file and the IPC channels.
 
 ## Build from source
 
@@ -140,7 +140,8 @@ bun install
 bun run start        # run in development
 bun run dev          # run with the island pinned open
 bun run test         # run the tests
-bun run dist         # build the installer into dist\
+bun run artists      # build the artist list (downloads MusicBrainz's 1.7 GB artist dump)
+bun run dist         # build the installer into dist\ (builds the artist list if it is missing or 30+ days old)
 ```
 
 [CONTRIBUTING.md](CONTRIBUTING.md) covers conventions, testing, debugging flags and releases.

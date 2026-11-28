@@ -10,6 +10,13 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-28-song-artist-links-design.md`
 
+> **As built (0.6.0, 2026-11-28).** Done and shipped. It differs from this plan in these places; the spec and `docs/ARCHITECTURE.md` describe what shipped:
+> - **No `splitArtists`.** Spotify gives Windows only a song's first artist, so the whole artist text is one name.
+> - **No sampled index.** `ArtistIndex` binary-searches the file by byte offset and keeps nothing in memory; the `step` option is gone.
+> - **Artists with several Spotify profiles** are `*` (search), not their first profile. The list is format 2.
+> - **The build script** retries and resumes dropped downloads, and `bun run dist` keeps a list younger than 30 days (`--max-age-days 30`).
+> - **`Ctl.activate`** has a 5 s timeout.
+
 ## Global Constraints
 
 - bun is the package manager and script runner; do not use npm. No new dependencies.
