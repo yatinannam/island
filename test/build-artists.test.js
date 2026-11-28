@@ -46,7 +46,9 @@ test('TableBuilder rules', () => {
   b.add(artist('Dup', [sp(id('G'))]));
   b.add(artist('Dup', [sp(id('G'))]));
   b.add(artist('Gone', [sp(id('H'), true)]));
-  assert.strictEqual(b.artists, 8);
+  b.add(artist('Two Profiles', [sp(id('I')), sp(id('J'))]));
+  b.add(artist('One Left', [sp(id('K'), true), sp(id('L'))]));
+  assert.strictEqual(b.artists, 10);
   const lines = b.lines();
   assert.ok(lines.includes('same\t*'));
   assert.ok(lines.includes('solo\t' + id('C')));
@@ -54,6 +56,8 @@ test('TableBuilder rules', () => {
   assert.ok(lines.includes('nick\t*'));
   assert.ok(lines.includes('dup\t' + id('G')));
   assert.ok(!lines.some((l) => l.startsWith('gone\t')));
+  assert.ok(lines.includes('two profiles\t*'));
+  assert.ok(lines.includes('one left\t' + id('L')));
 });
 
 test('TableBuilder sorts by UTF-8 bytes', () => {

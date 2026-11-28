@@ -24,7 +24,7 @@ const META = path.join(__dirname, '..', 'media', 'artists-meta.json');
 const CACHE = path.join(process.env.LOCALAPPDATA || os.homedir(), 'island-build', 'musicbrainz');
 const SPOTIFY_ARTIST = /^https?:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?artist\/([0-9A-Za-z]{22})(?:[/?#]|$)/;
 // Bump when normalize() or the table rules change, so an existing list is rebuilt.
-const FORMAT = 1;
+const FORMAT = 2;
 
 // Spotify artist IDs of a record, from relationships that have not ended, in order.
 function spotifyIds(record) {
@@ -57,7 +57,9 @@ function note(map, key, id) {
 }
 
 // A name that is one artist's own name wins over other artists' aliases; a name
-// several artists share is marked `*` (the island then opens a search).
+// several artists share is marked `*` (the island then opens a search). So is an
+// artist with several Spotify profiles (2.9%, e.g. Beyoncé): MusicBrainz doesn't
+// say which is the main one, and Spotify's search puts it first.
 class TableBuilder {
   constructor() {
     this.primary = new Map();
@@ -70,9 +72,10 @@ class TableBuilder {
     const ids = spotifyIds(record);
     if (!ids.length) return;
     this.artists++;
+    const id = ids.length === 1 ? ids[0] : '*';
     const { primary, alias } = recordKeys(record);
-    for (const k of primary) note(this.primary, k, ids[0]);
-    for (const k of alias) note(this.alias, k, ids[0]);
+    for (const k of primary) note(this.primary, k, id);
+    for (const k of alias) note(this.alias, k, id);
   }
 
   lines() {
