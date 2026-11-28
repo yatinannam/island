@@ -57,6 +57,18 @@ class Ctl {
     if (!Number.isSafeInteger(hwnd) || hwnd <= 0) return false;
     return (await this.run(['focus', String(hwnd)])).trim() === 'ok';
   }
+
+  // Brings the window of the app with this media app id (Windows' AppUserModelID
+  // for the player) to the front: 'ok' | 'failed' | 'launched' (a packaged app
+  // with no window was started) | 'none'.
+  async activate(aumid) {
+    if (typeof aumid !== 'string' || aumid.length === 0 || aumid.length > 256) return 'none';
+    // Longer than other commands: starting a packaged app can take a few seconds.
+    const out = (await this.run(['activate', aumid], 5000)).trim();
+    return ACTIVATE_RESULTS.has(out) ? out : 'none';
+  }
 }
+
+const ACTIVATE_RESULTS = new Set(['ok', 'failed', 'launched', 'none']);
 
 module.exports = { Ctl, build, EXE };

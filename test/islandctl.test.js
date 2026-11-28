@@ -3,7 +3,7 @@
 const { test, before } = require('node:test');
 const assert = require('node:assert');
 const { spawnSync } = require('child_process');
-const { build } = require('../activity/helper');
+const { build, Ctl } = require('../activity/helper');
 
 let exe;
 before(async () => { exe = await build(); });
@@ -62,4 +62,30 @@ test('big nested tool input is still skipped', () => {
   assert.strictEqual(m.tool, 'Read');
   assert.strictEqual(m.agentId, 'a1');
   assert.strictEqual(m.bgAgents, undefined);
+});
+
+// Only ids no app on this machine has: a real one would bring a window to the
+// front on the owner's screen.
+function activate(aumid) {
+  return spawnSync(exe, ['activate', aumid], { encoding: 'utf8' }).stdout;
+}
+
+test('activate an unknown packaged app id prints none', () => {
+  assert.strictEqual(activate('NoSuchVendor.NoSuchApp_0000000000000!App'), 'none');
+});
+
+test('activate an unknown exe name prints none', () => {
+  assert.strictEqual(activate('NoSuchApp.exe'), 'none');
+});
+
+test('Ctl.activate gives none for an empty or too long id without running the exe', async () => {
+  const ctl = new Ctl({ exe });
+  ctl.run = () => { throw new Error('ran the exe'); };
+  assert.strictEqual(await ctl.activate(''), 'none');
+  assert.strictEqual(await ctl.activate('x'.repeat(257)), 'none');
+  assert.strictEqual(await ctl.activate(null), 'none');
+});
+
+test('Ctl.activate passes the exe answer through', async () => {
+  assert.strictEqual(await new Ctl({ exe }).activate('NoSuchApp.exe'), 'none');
 });
