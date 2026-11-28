@@ -10,6 +10,9 @@ contextBridge.exposeInMainWorld('island', {
   onMedia: listen('media-state'),
   onArt: listen('media-art'),
   media: (cmd) => ipcRenderer.send('media-cmd', String(cmd)),
+  // Song name / artist name clicked (main looks the artist up in its own state by index).
+  openPlayer: () => ipcRenderer.send('open-player'),
+  openArtist: (i) => ipcRenderer.send('open-artist', Number(i)),
   debug: (msg) => ipcRenderer.send('debug', String(msg)),
   // island.log (diag-log.js): open timings, page visibility, frame gaps, swipes on Ctrl+Alt+D
   diagOpen: (t) => ipcRenderer.send('diag', {

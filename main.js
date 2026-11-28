@@ -15,6 +15,7 @@ const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { MediaHelper } = require('./media/helper');
+const { ArtistIndex, ArtistResolver, isSpotify, artistTarget } = require('./media/artists');
 const { Settings } = require('./settings');
 const { Shelf } = require('./shelf');
 const { trayImage } = require('./icon');
@@ -77,6 +78,12 @@ const sourceIds = new Map(); // display id -> desktopCapturer source id
 
 // Packaged: smtc.exe ships in resources. Development: compiled on first run.
 const media = new MediaHelper({ exe: app.isPackaged ? path.join(process.resourcesPath, 'smtc.exe') : null });
+// Artist name -> Spotify ID list (scripts/build-artists.js); ISLAND_ARTISTS points at another file.
+// Without it, artist names still open Spotify's search.
+const artistIndex = new ArtistIndex(process.env.ISLAND_ARTISTS
+  || (app.isPackaged ? path.join(process.resourcesPath, 'artists.tsv') : path.join(__dirname, 'media', 'artists.tsv')));
+const artists = new ArtistResolver(artistIndex);
+let artistsChecked = false;
 const shelf = new Shelf(app.getPath('userData'));
 
 // Chromium marks a window's page hidden while other windows cover it, and
@@ -761,6 +768,27 @@ ipcMain.on('media-cmd', (_e, cmd) => {
   media.command(String(cmd));
 });
 
+// Song name clicked: bring the playing app's window forward.
+ipcMain.on('open-player', async () => {
+  const player = media.state && !media.state.none ? media.state.app : '';
+  if (!player) return;
+  let r = await ctl.activate(player);
+  if ((r === 'none' || r === 'failed') && isSpotify(player)) {
+    shell.openExternal('spotify:').catch((e) => log('open spotify: failed:', e.message));
+    r += ', opened spotify:';
+  }
+  diag.write('open-player', player, r);
+});
+
+// Artist name clicked: the profile when the list knows the artist, else Spotify's search.
+// The page sends an index; the name and ID come from main's own media state.
+ipcMain.on('open-artist', (_e, i) => {
+  const target = artistTarget(media.state, Number(i));
+  if (!target) return;
+  shell.openExternal(target).catch((e) => log('open-artist failed:', e.message));
+  diag.write('open-artist', target.startsWith('spotify:artist:') ? 'profile' : 'search');
+});
+
 ipcMain.handle('snapshot', async () => ({
   config: config(), media: media.state, art: media.art, shelf: await shelfPayload(), activity: activityPayload(),
 }));
@@ -909,6 +937,12 @@ ipcMain.on('settings-size', (_e, h) => {
 
 media.on('state', (s) => {
   log('media', s.none ? 'none' : `${s.status} "${s.title}"`);
+  // Same object as media.state, so the snapshot carries the artists too.
+  s.artists = undefined;
+  if (!s.none && isSpotify(s.app)) {
+    if (!artistsChecked) { artistsChecked = true; log('artists list', artistIndex.available ? 'found' : 'missing'); }
+    s.artists = artists.resolve(s.artist);
+  }
   send('media-state', s);
   if (tray) tray.setToolTip(trayTooltip());
 });

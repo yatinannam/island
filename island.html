@@ -142,6 +142,16 @@
     font-size: 12.5px; color: var(--label-2); margin-top: 1px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
+  /* Song and artist names are links: they look like plain text until hovered,
+     and only the text itself is clickable (not the row) */
+  .lnk {
+    cursor: pointer;
+    text-decoration: underline transparent 1px; text-underline-offset: 2.5px;
+    transition: text-decoration-color 120ms ease, color 120ms ease, opacity 120ms ease;
+  }
+  .lnk:hover { text-decoration-color: currentColor; color: var(--label); }
+  .artist .lnk:hover { text-decoration-color: var(--label-2); }
+  .lnk:active { opacity: 0.65; }
 
   /* Equalizer bars: neutral two-tone so they sit with any artwork and
      song color; still when paused */
@@ -851,13 +861,55 @@
     body.classList.toggle('idle', idle);
     body.classList.toggle('playing', isPlaying());
     body.classList.toggle('seekable', !idle && !!media.canSeek && media.duration > 0);
-    $('title').textContent = idle ? 'Nothing playing' : (media.title || 'Unknown title');
-    $('artist').textContent = idle ? 'Play something in Spotify or your browser' : (media.artist || media.album || '');
+    renderNames(idle);
     $('prev').disabled = idle || !media.canPrev;
     $('next').disabled = idle || !media.canNext;
     $('play').disabled = idle || !media.canToggle;
     if (idle) setArt(null);
     renderProgress();
+  }
+
+  // The song name opens the playing app; each artist main resolved (Spotify only)
+  // opens that artist in Spotify. Rebuilt only when the names change, so a
+  // hovered link keeps its underline while the position ticks.
+  let namesKey = '';
+  function nameLink(text, key, value, tip) {
+    const s = document.createElement('span');
+    s.className = 'lnk';
+    s.dataset[key] = value;
+    s.textContent = text;
+    s.title = tip;
+    return s;
+  }
+  function playerLabel(app) {
+    if (/spotify/i.test(app)) return 'Open Spotify';
+    const base = app.split('!')[0].replace(/\.exe$/i, '').toLowerCase();
+    const known = { chrome: 'Chrome', msedge: 'Edge', firefox: 'Firefox', brave: 'Brave', opera: 'Opera' };
+    return known[base] ? 'Open ' + known[base] : 'Open the player';
+  }
+  function renderNames(idle) {
+    const artists = !idle && Array.isArray(media.artists) ? media.artists : [];
+    const key = JSON.stringify([idle, media.title, media.artist, media.album, media.app, artists]);
+    if (key === namesKey) return;
+    namesKey = key;
+    const title = $('title'), artist = $('artist');
+    if (idle) {
+      title.textContent = 'Nothing playing';
+      artist.textContent = 'Play something in Spotify or your browser';
+      return;
+    }
+    const name = media.title || 'Unknown title';
+    if (media.app) title.replaceChildren(nameLink(name, 'link', 'player', playerLabel(media.app)));
+    else title.textContent = name;
+    if (!artists.length) {
+      artist.textContent = media.artist || media.album || '';
+      return;
+    }
+    artist.replaceChildren();
+    artists.forEach((a, i) => {
+      if (i) artist.append(', ');
+      artist.append(nameLink(a.name, 'artist', String(i), 'Open ' + a.name + ' in Spotify'));
+    });
   }
 
   function setArt(url) {
@@ -1037,6 +1089,12 @@
   addEventListener('pointerdown', (e) => {
     const t = e.target.closest('button, .bar') || e.target;
     window.island.debug(`pointerdown ${t.tagName.toLowerCase()}${t.id ? '#' + t.id : ''}${t.disabled ? ' (disabled)' : ''}`);
+  });
+  $('title').parentElement.addEventListener('click', (e) => {
+    const l = e.target.closest('.lnk');
+    if (!l) return;
+    if (l.dataset.link === 'player') window.island.openPlayer();
+    else if (l.dataset.artist !== undefined) window.island.openArtist(Number(l.dataset.artist));
   });
   $('next').addEventListener('click', () => window.island.media('next'));
   $('prev').addEventListener('click', () => window.island.media('prev'));
