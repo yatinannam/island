@@ -11,7 +11,8 @@
     "dev": "electron . --open",
     "quit": "electron . --quit",
     "test": "node --test \"test/*.test.js\"",
-    "dist": "node scripts/build-helper.js && node scripts/make-icon.js && electron-builder --win nsis"
+    "artists": "node scripts/build-artists.js",
+    "dist": "node scripts/build-helper.js && node scripts/make-icon.js && node scripts/build-artists.js && electron-builder --win nsis"
   },
   "devDependencies": {
     "electron": "^45.2.3",
@@ -45,11 +46,13 @@
       "icon.js",
       "tray-visibility.js",
       "media/helper.js",
+      "media/artists.js",
       "package.json"
     ],
     "extraResources": [
       { "from": "media/bin/smtc.exe", "to": "smtc.exe" },
-      { "from": "activity/bin/islandctl.exe", "to": "islandctl.exe" }
+      { "from": "activity/bin/islandctl.exe", "to": "islandctl.exe" },
+      { "from": "media/artists.tsv", "to": "artists.tsv" }
     ],
     "npmRebuild": false,
     "win": {

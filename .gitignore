@@ -7,3 +7,5 @@ media/bin/
 activity/bin/
 build/
 dist-test/
+media/artists.tsv
+media/artists-meta.json
