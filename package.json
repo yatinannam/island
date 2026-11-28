@@ -12,7 +12,7 @@
     "quit": "electron . --quit",
     "test": "node --test \"test/*.test.js\"",
     "artists": "node scripts/build-artists.js",
-    "dist": "node scripts/build-helper.js && node scripts/make-icon.js && node scripts/build-artists.js && electron-builder --win nsis"
+    "dist": "node scripts/build-helper.js && node scripts/make-icon.js && node scripts/build-artists.js --max-age-days 30 && electron-builder --win nsis"
   },
   "devDependencies": {
     "electron": "^45.2.3",

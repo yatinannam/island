@@ -772,7 +772,8 @@ ipcMain.on('media-cmd', (_e, cmd) => {
 ipcMain.on('open-player', async () => {
   const player = media.state && !media.state.none ? media.state.app : '';
   if (!player) return;
-  let r = await ctl.activate(player);
+  let r;
+  try { r = await ctl.activate(player); } catch (e) { r = 'none'; log('islandctl unavailable:', e.message); }
   if ((r === 'none' || r === 'failed') && isSpotify(player)) {
     shell.openExternal('spotify:').catch((e) => log('open spotify: failed:', e.message));
     r += ', opened spotify:';

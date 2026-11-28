@@ -39,34 +39,45 @@ test('normalize', () => {
   assert.strictEqual(normalize(null), '');
 });
 
-for (const step of [64, 2]) {
-  test(`ArtistIndex finds first, middle, last and multibyte keys (step ${step})`, () => {
-    const ix = new ArtistIndex(small, { step });
-    assert.deepStrictEqual(ix.find('AB'), { id: AB });
-    assert.deepStrictEqual(ix.find('Karan Aujla'), { id: KARAN });
-    assert.deepStrictEqual(ix.find('Tyler, The Creator'), { id: TYLER });
-    assert.deepStrictEqual(ix.find('zz'), { id: ZZ });
-    assert.deepStrictEqual(ix.find('É'), { id: E });
-  });
+test('ArtistIndex finds first, middle, last and multibyte keys', () => {
+  const ix = new ArtistIndex(small);
+  assert.deepStrictEqual(ix.find('AB'), { id: AB });
+  assert.deepStrictEqual(ix.find('Karan Aujla'), { id: KARAN });
+  assert.deepStrictEqual(ix.find('Tyler, The Creator'), { id: TYLER });
+  assert.deepStrictEqual(ix.find('zz'), { id: ZZ });
+  assert.deepStrictEqual(ix.find('É'), { id: E });
+});
 
-  test(`ArtistIndex: unknown names give null (step ${step})`, () => {
-    const ix = new ArtistIndex(small, { step });
-    for (const n of ['a', 'm', 'karan', '~', 'ëë', '', '   ']) assert.strictEqual(ix.find(n), null, n);
-  });
-}
+test('ArtistIndex: unknown names give null', () => {
+  const ix = new ArtistIndex(small);
+  for (const n of ['a', 'm', 'karan', 'ab c', '~', 'ëë', '', '   ']) assert.strictEqual(ix.find(n), null, n);
+});
+
+test('ArtistIndex: long lines, prefixes, CRLF and a file replaced between lookups', () => {
+  const f = path.join(dir, 'odd.tsv');
+  const long = 'm' + 'x'.repeat(2000);
+  fs.writeFileSync(f, ['ab\t' + AB, 'ab c\t' + KARAN, 'b\t' + TYLER, long + '\t' + ZZ, 'n\t' + E].join('\r\n'));
+  const ix = new ArtistIndex(f);
+  assert.deepStrictEqual(ix.find('ab'), { id: AB });
+  assert.deepStrictEqual(ix.find('ab c'), { id: KARAN });
+  assert.deepStrictEqual(ix.find(long), { id: ZZ });
+  assert.deepStrictEqual(ix.find('n'), { id: E });
+  assert.strictEqual(ix.find('m'), null);
+  fs.writeFileSync(f, 'n\t' + AB + '\n');
+  assert.deepStrictEqual(ix.find('n'), { id: AB });
+  assert.strictEqual(ix.find('ab'), null);
+});
 
 test('ArtistIndex: a shared name is known but has no id', () => {
   assert.deepStrictEqual(new ArtistIndex(small).find('Shared'), { id: null });
 });
 
 test('ArtistIndex: every key of a long file is found, and gaps are not', () => {
-  for (const step of [64, 7, 1]) {
-    const ix = new ArtistIndex(big, { step });
-    for (const i of [0, 1, 63, 64, 65, 500, 998, 999]) {
-      assert.deepStrictEqual(ix.find('k' + String(i).padStart(4, '0')), { id: String(i).padStart(22, '0') }, `${step}/${i}`);
-    }
-    for (const n of ['k', 'k00000', 'k0500a', 'k1000', 'j9999']) assert.strictEqual(ix.find(n), null, `${step}/${n}`);
+  const ix = new ArtistIndex(big);
+  for (let i = 0; i < 1000; i++) {
+    assert.deepStrictEqual(ix.find('k' + String(i).padStart(4, '0')), { id: String(i).padStart(22, '0') }, String(i));
   }
+  for (const n of ['k', 'k00000', 'k0500a', 'k1000', 'j9999']) assert.strictEqual(ix.find(n), null, n);
 });
 
 test('ArtistIndex: a missing or empty file gives null and does not throw', () => {

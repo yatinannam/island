@@ -6,6 +6,8 @@
 // The dump (about 2 GB, `mbdump/artist` about 18 GB of JSON lines) is cached in
 // %LOCALAPPDATA%\island-build\musicbrainz\<dump>\, outside the repo (OneDrive).
 // Nothing is rebuilt while MusicBrainz's newest dump is the one already built.
+// `--max-age-days <n>` (used by `bun run dist`): keep a list built in the last n
+// days without asking MusicBrainz at all.
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
@@ -21,6 +23,8 @@ const OUT = path.join(__dirname, '..', 'media', 'artists.tsv');
 const META = path.join(__dirname, '..', 'media', 'artists-meta.json');
 const CACHE = path.join(process.env.LOCALAPPDATA || os.homedir(), 'island-build', 'musicbrainz');
 const SPOTIFY_ARTIST = /^https?:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?artist\/([0-9A-Za-z]{22})(?:[/?#]|$)/;
+// Bump when normalize() or the table rules change, so an existing list is rebuilt.
+const FORMAT = 1;
 
 // Spotify artist IDs of a record, from relationships that have not ended, in order.
 function spotifyIds(record) {
@@ -103,18 +107,23 @@ async function download(url, file, sha256) {
       transform(c, _e, cb) { hash.update(c); have += c.length; cb(); },
     }));
   }
-  const res = await get(url, have ? { Range: `bytes=${have}-` } : {});
-  if (have && res.status !== 206) throw new Error('server ignored the resume request; delete ' + part);
-  const total = have + Number(res.headers.get('content-length') || 0);
-  let got = have, shown = 0;
-  await pipeline(Readable.fromWeb(res.body), new Transform({
-    transform(c, _e, cb) {
-      hash.update(c);
-      got += c.length;
-      if (got - shown > 100 * 1048576) { shown = got; process.stdout.write(`  ${mb(got)} of ${mb(total)}\n`); }
-      cb(null, c);
-    },
-  }), fs.createWriteStream(part, { flags: have ? 'a' : 'w' }));
+  const res = await fetch(url, { headers: { 'User-Agent': UA, ...(have ? { Range: `bytes=${have}-` } : {}) } });
+  if (have && res.status === 416) {
+    await res.body?.cancel(); // the .part file is already complete
+  } else {
+    if (!res.ok) throw new Error(`${res.status} ${url}`);
+    if (have && res.status !== 206) throw new Error('server ignored the resume request; delete ' + part);
+    const total = have + Number(res.headers.get('content-length') || 0);
+    let got = have, shown = 0;
+    await pipeline(Readable.fromWeb(res.body), new Transform({
+      transform(c, _e, cb) {
+        hash.update(c);
+        got += c.length;
+        if (got - shown > 100 * 1048576) { shown = got; process.stdout.write(`  ${mb(got)} of ${mb(total)}\n`); }
+        cb(null, c);
+      },
+    }), fs.createWriteStream(part, { flags: have ? 'a' : 'w' }));
+  }
   const digest = hash.digest('hex');
   if (digest !== sha256) {
     fs.rmSync(part, { force: true });
@@ -128,12 +137,17 @@ async function parse(file, builder) {
   const child = spawn(tar, ['-xOf', file, 'mbdump/artist'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let err = '';
   child.stderr.on('data', (d) => { err += d; });
-  const done = new Promise((resolve) => child.on('close', resolve));
+  const done = new Promise((resolve, reject) => { child.on('error', reject); child.on('close', resolve); });
+  done.catch(() => {}); // awaited below; an early spawn error must not go unhandled meanwhile
   let n = 0;
-  for await (const line of readline.createInterface({ input: child.stdout, crlfDelay: Infinity })) {
-    if (++n % 500000 === 0) process.stdout.write(`  ${n} artists read\n`);
-    if (!line.includes('open.spotify.com/artist/')) continue;
-    try { builder.add(JSON.parse(line)); } catch { /* a broken line is skipped */ }
+  try {
+    for await (const line of readline.createInterface({ input: child.stdout, crlfDelay: Infinity })) {
+      if (++n % 500000 === 0) process.stdout.write(`  ${n} artists read\n`);
+      if (!line.includes('open.spotify.com/')) continue;
+      try { builder.add(JSON.parse(line)); } catch { /* a broken line is skipped */ }
+    }
+  } finally {
+    if (child.exitCode === null) child.kill();
   }
   const code = await done;
   if (code !== 0) throw new Error(`tar exited with ${code}: ${err.trim()}`);
@@ -142,11 +156,18 @@ async function parse(file, builder) {
 
 async function main() {
   const t0 = Date.now();
-  const dump = (await (await get(BASE + 'LATEST')).text()).trim();
-  if (!/^\d{8}-\d{6}$/.test(dump)) throw new Error('unexpected LATEST: ' + dump);
   let meta = null;
   try { meta = JSON.parse(fs.readFileSync(META, 'utf8')); } catch {}
-  if (meta && meta.dump === dump && fs.existsSync(OUT)) {
+  const current = meta && meta.format === FORMAT && fs.existsSync(OUT);
+  const ageArg = process.argv.indexOf('--max-age-days');
+  const maxAge = ageArg > 0 ? Number(process.argv[ageArg + 1]) : NaN;
+  if (current && maxAge >= 0 && Date.now() - Date.parse(meta.built) < maxAge * 86400000) {
+    console.log(`artists: keeping the list from ${meta.built.slice(0, 10)} (MusicBrainz dump ${meta.dump}, ${meta.keys} names)`);
+    return;
+  }
+  const dump = (await (await get(BASE + 'LATEST')).text()).trim();
+  if (!/^\d{8}-\d{6}$/.test(dump)) throw new Error('unexpected LATEST: ' + dump);
+  if (current && meta.dump === dump) {
     console.log(`artists: list is up to date (MusicBrainz dump ${dump}, ${meta.keys} names)`);
     return;
   }
@@ -159,7 +180,17 @@ async function main() {
     const line = sums.split('\n').find((l) => /[ *]artist\.tar\.xz\s*$/.test(l));
     if (!line) throw new Error('artist.tar.xz missing from SHA256SUMS');
     console.log(`artists: downloading MusicBrainz dump ${dump} (about 2 GB) to ${dir}`);
-    await download(BASE + dump + '/artist.tar.xz', file, line.split(/\s+/)[0].toLowerCase());
+    // The server drops long downloads now and then; each retry resumes the .part file.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await download(BASE + dump + '/artist.tar.xz', file, line.split(/\s+/)[0].toLowerCase());
+        break;
+      } catch (e) {
+        if (attempt >= 8 || /SHA-256 mismatch|resume request/.test(e.message)) throw e;
+        console.log(`  interrupted (${e.message}), resuming (${attempt}/7)`);
+        await new Promise((r) => setTimeout(r, 5000 * attempt));
+      }
+    }
     for (const old of fs.readdirSync(CACHE)) {
       if (old !== dump) fs.rmSync(path.join(CACHE, old), { recursive: true, force: true });
     }
@@ -171,7 +202,10 @@ async function main() {
   const lines = builder.lines();
   fs.writeFileSync(OUT + '.tmp', lines.join('\n') + '\n');
   fs.renameSync(OUT + '.tmp', OUT);
-  meta = { dump, built: new Date().toISOString(), artists: builder.artists, keys: lines.length, ambiguous: builder.ambiguous };
+  meta = {
+    format: FORMAT, dump, built: new Date().toISOString(),
+    artists: builder.artists, keys: lines.length, ambiguous: builder.ambiguous,
+  };
   fs.writeFileSync(META, JSON.stringify(meta, null, 2) + '\n');
   const size = fs.statSync(OUT).size;
   console.log(`artists: ${read} artists read, ${builder.artists} with Spotify, ${lines.length} names `
