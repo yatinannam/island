@@ -6,7 +6,6 @@
 const fs = require('fs');
 
 const SPOTIFY_ID = /^[0-9A-Za-z]{22}$/;
-const MAX_JOIN = 4; // "A, B, C, D" may be one artist's name
 
 // Shared with the build script, so list keys and lookups agree.
 function normalize(name) {
@@ -122,25 +121,10 @@ function scan(block, key) {
   return null;
 }
 
-// "Karan Aujla, Ikky" -> two artists. Neighbors are joined when the joined name is
-// known, so "Tyler, The Creator, Kali Uchis" also gives two.
-function splitArtists(text, find) {
-  const parts = String(text == null ? '' : text).split(', ');
-  const out = [];
-  for (let i = 0; i < parts.length;) {
-    let took = 1, hit = null;
-    for (let n = Math.min(MAX_JOIN, parts.length - i); n >= 1; n--) {
-      const r = find(parts.slice(i, i + n).join(', '));
-      if (r) { took = n; hit = r; break; }
-    }
-    const name = parts.slice(i, i + took).join(', ').trim();
-    if (name) out.push({ name, id: hit ? hit.id : null });
-    i += took;
-  }
-  return out;
-}
-
-// Media state arrives every few seconds for the same song: resolve once per artist text.
+// Spotify gives Windows only a song's first artist ("AP Dhillon" for a song it
+// credits to "AP Dhillon, Shinda Kahlon"; checked 2026-11-28), so the whole text
+// is one name: a comma is part of it, as in "Tyler, The Creator".
+// Media state arrives every few seconds for the same song: look up once per text.
 class ArtistResolver {
   constructor(index) {
     this.index = index;
@@ -152,7 +136,9 @@ class ArtistResolver {
     const t = String(text == null ? '' : text);
     if (t !== this.text) {
       this.text = t;
-      this.result = splitArtists(t, (n) => this.index.find(n));
+      const name = t.trim();
+      const hit = name ? this.index.find(name) : null;
+      this.result = name ? [{ name, id: hit ? hit.id : null }] : [];
     }
     return this.result;
   }
@@ -170,4 +156,4 @@ function artistTarget(state, i) {
   return SPOTIFY_ID.test(a.id || '') ? 'spotify:artist:' + a.id : 'spotify:search:' + encodeURIComponent(a.name);
 }
 
-module.exports = { normalize, ArtistIndex, splitArtists, ArtistResolver, isSpotify, artistTarget, SPOTIFY_ID };
+module.exports = { normalize, ArtistIndex, ArtistResolver, isSpotify, artistTarget, SPOTIFY_ID };

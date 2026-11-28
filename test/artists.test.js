@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const {
-  normalize, ArtistIndex, splitArtists, ArtistResolver, isSpotify, artistTarget,
+  normalize, ArtistIndex, ArtistResolver, isSpotify, artistTarget,
 } = require('../media/artists');
 
 const KARAN = '6DARBhWbfcS9E4yJzcliqQ';
@@ -74,28 +74,24 @@ test('ArtistIndex: a missing or empty file gives null and does not throw', () =>
   assert.strictEqual(new ArtistIndex(empty).find('Karan Aujla'), null);
 });
 
-test('splitArtists', () => {
-  const ix = new ArtistIndex(small);
-  const find = (n) => ix.find(n);
-  assert.deepStrictEqual(splitArtists('Karan Aujla, Ikky', find), [{ name: 'Karan Aujla', id: KARAN }, { name: 'Ikky', id: null }]);
-  assert.deepStrictEqual(splitArtists('Tyler, The Creator, Kali Uchis', find),
-    [{ name: 'Tyler, The Creator', id: TYLER }, { name: 'Kali Uchis', id: null }]);
-  assert.deepStrictEqual(splitArtists('Kali Uchis, Tyler, The Creator', find),
-    [{ name: 'Kali Uchis', id: null }, { name: 'Tyler, The Creator', id: TYLER }]);
-  assert.deepStrictEqual(splitArtists('A & B', find), [{ name: 'A & B', id: null }]);
-  assert.deepStrictEqual(splitArtists('Shared', find), [{ name: 'Shared', id: null }]);
-  assert.deepStrictEqual(splitArtists('', find), []);
-  assert.deepStrictEqual(splitArtists(undefined, find), []);
+test('ArtistResolver: the whole artist text is one name', () => {
+  const r = () => new ArtistResolver(new ArtistIndex(small));
+  assert.deepStrictEqual(r().resolve('Karan Aujla'), [{ name: 'Karan Aujla', id: KARAN }]);
+  assert.deepStrictEqual(r().resolve(' Tyler, The Creator '), [{ name: 'Tyler, The Creator', id: TYLER }]);
+  assert.deepStrictEqual(r().resolve('Karan Aujla, Ikky'), [{ name: 'Karan Aujla, Ikky', id: null }]);
+  assert.deepStrictEqual(r().resolve('Shared'), [{ name: 'Shared', id: null }]);
+  assert.deepStrictEqual(r().resolve(''), []);
+  assert.deepStrictEqual(r().resolve(undefined), []);
 });
 
 test('ArtistResolver resolves each artist string once', () => {
   let calls = 0;
   const r = new ArtistResolver({ find: () => { calls++; return null; } });
-  const a = r.resolve('X, Y');
+  const a = r.resolve('X');
   const after = calls;
   assert.ok(after > 0);
-  assert.strictEqual(r.resolve('X, Y'), a);
-  r.resolve('X, Y');
+  assert.strictEqual(r.resolve('X'), a);
+  r.resolve('X');
   assert.strictEqual(calls, after);
   r.resolve('Z');
   assert.ok(calls > after);
