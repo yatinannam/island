@@ -114,6 +114,14 @@ It follows `GlobalSystemMediaTransportControlsSessionManager.GetCurrentSession()
 
 The renderer extrapolates the position as `position + (now − updatedAt)` while playing, applies play/pause and seeks immediately, and ignores positions reported in the 1.5 s after a seek. `MediaHelper` restarts the helper with a growing delay, up to 5 times.
 
+### Song and artist links
+
+The song name and, for Spotify, the artist's name are link spans (plain until hovered; only the text is clickable). The page sends `open-player` or `open-artist <index>`; main acts on its own copy of the media state.
+
+- **Song name:** `islandctl activate <app id>` finds the front-most top-level window of the app the media session names: by the window's AppUserModelID, the packaged process's id (the Store Spotify: `SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify`), or the exe name with or without `.exe` (`Spotify.exe`, `Chrome`, `MSEdge`). It restores and focuses it like a terminal jump (`ok`/`failed`); a packaged app without a visible window (Spotify closed to the tray) is activated through `IApplicationActivationManager` (`launched`). For Spotify, main opens `spotify:` when that fails.
+- **Artist name:** Spotify gives Windows only a song's first artist, so the artist text is one name (a comma belongs to it: "Tyler, The Creator"). `media/artists.js` looks it up in `artists.tsv` once per artist text and main sends `artists: [{ name, id }]` with the media state. A click opens `spotify:artist:<id>` (22 base-62 characters), or `spotify:search:<name, percent-encoded>` when the list doesn't know the name or several artists share it. A raw space in a search link cuts the query.
+- **`artists.tsv`:** built by `scripts/build-artists.js` from MusicBrainz's JSON dump `artist.tar.xz` (names, aliases and URL relationships are CC0). Keys are normalized names (NFKC, lowercase, straight quotes, single spaces) and aliases except legal names; values the Spotify artist ID of an artist with exactly one Spotify URL that has not ended, or `*` for a key several artists share and for artists with several Spotify profiles (2.9%, e.g. Beyoncé; MusicBrainz doesn't say which is the main one, Spotify's search puts it first). An artist's own name wins over other artists' aliases. Lines are `key\tid`, sorted by the key's UTF-8 bytes. A lookup binary-searches the file by byte offset (about 25 reads of 512 bytes, 0.2 ms) and keeps nothing in memory; it runs once per song. The list ships as `resources/artists.tsv`; without it every artist opens a search. `bun run artists` rebuilds it when MusicBrainz has a newer dump or `FORMAT` in the script changed; `bun run dist` keeps a list built in the last 30 days.
+
 ## Equalizer
 
 `eq.js` moves the bars with the audio that is playing.
@@ -219,9 +227,10 @@ Island window (`preload.js`, `window.island`):
 | main → renderer | `activity` | `{ connected, sessions: [{ id, label, state, needsKind, tool, turnStart, durationMs, endedAt, lastEventAt, agentsUsed, agents: [{ id, label, type, state, tool, askTool, startedAt, endedAt, lastEventAt }], canJump }] }`; `connected` is `'off'` when the feature is off |
 | main → renderer | `config` | `{ glass, dark, transparency, songColor }` |
 | main → renderer | `capture` | `{ sourceId, display, window }` (bounds in DIP) |
-| main → renderer | `media-state` / `media-art` | the helper's `state` / `{ key, url }` |
+| main → renderer | `media-state` / `media-art` | the helper's `state` (plus `artists: [{ name, id }]` for Spotify) / `{ key, url }` |
 | main → renderer | `shelf` | `[{ id, name, dir, thumb }]` |
 | renderer → main | `media-cmd` | `toggle`, `next`, `prev` or `seek <ms>` (validated) |
+| renderer → main | `open-player` / `open-artist` | none / index into the media state's `artists` |
 | renderer → main | `hold` | `boolean` (progress-bar drag) |
 | renderer → main | `shape-size` | island height for hit-testing |
 | renderer → main | `shelf-add` / `shelf-add-data` | `string[]` / `{ name, bytes }` |
@@ -242,11 +251,11 @@ eq.js                     equalizer bars from system audio loopback
 activity-view.js          Claude Code peeks, page, banner and sounds
 activity-rows.js          which subagent lines show under a session (also loads in Node, for tests)
 diag-log.js               island.log: local timings around sleep and slow opens
-test/                     node --test (bun run test): islandctl, hub rules, hooks, agent lines
+test/                     node --test (bun run test): islandctl, hub rules, hooks, agent lines, artist list
 activity/hub.js           Claude Code sessions and peek rules (main process, named pipe)
 activity/claude-hooks.js  the Claude Code switch: island's hooks in Claude Code's settings
 activity/helper.js        compiles and runs islandctl.exe
-activity/islandctl.cs     hook bridge, foreground and Do Not Disturb state, window focus (C# 5)
+activity/islandctl.cs     hook bridge, foreground and Do Not Disturb state, window focus, app activation (C# 5)
 settings.html             settings flyout
 settings-preload.js       window.settings bridge
 settings.js               settings store (validation, delayed save)
@@ -256,6 +265,7 @@ icon.js                   tray and app icon renderer
 tray-visibility.js        keeps the tray icon on the taskbar
 media/smtc.cs             WinRT media bridge (C# 5)
 media/helper.js           compiles, starts and reads smtc.exe
-scripts/                  build-helper.js, make-icon.js, readme-images.js
+media/artists.js          artist name -> Spotify ID lookup in artists.tsv
+scripts/                  build-helper.js, make-icon.js, build-artists.js, readme-images.js
 docs/                     this file and the README images
 ```

@@ -20,7 +20,7 @@
 
 ### Music from any app
 
-Shows what is playing in any app that uses Windows' media controls, such as Spotify, web browsers and Media Player. Play, pause, skip, and click or drag the progress bar to seek. The equalizer bars follow the audio that is playing.
+Shows what is playing in any app that uses Windows' media controls, such as Spotify, web browsers and Media Player. Play, pause, skip, and click or drag the progress bar to seek. The equalizer bars follow the audio that is playing. Click the song name to bring the app that plays it to the front; with Spotify, click the artist to open their profile.
 
 <img src="docs/images/music.png" alt="Music page: artwork, title, artist, progress bar, and previous, pause and next buttons">
 
@@ -73,6 +73,7 @@ Settings, the shelf and a small timing log are stored in `%APPDATA%\island`. Uni
 | Open the island | Move the cursor to the top-center edge of the screen |
 | Switch pages | Swipe or scroll on the island, or click the dots at the top |
 | Seek | Click or drag the progress bar |
+| Go to the player, or to the artist in Spotify | Click the song name, or the artist's name |
 | Add files to the shelf | Drop them on the island |
 | Use a file from the shelf | Drag it into any app, or double-click to open it |
 | Pin the island open | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd> |
@@ -104,6 +105,7 @@ Peeks show only the project folder name, the status and the tool name, never you
 - The island's window stays above fullscreen apps, fully transparent and click-through while closed, so it can open over them. Exclusive-fullscreen games are not overlaid.
 - Tested on single-display setups only.
 - Apps that don't use Windows' media controls don't appear, and apps that publish no timeline show no progress bar or seeking.
+- Spotify tells Windows only a song's first artist, so only that artist is shown and linked. Artists that [MusicBrainz](https://musicbrainz.org) doesn't link to Spotify yet, very new ones for example, names several artists share, and artists with more than one Spotify profile open Spotify's search instead of the profile. Clicking the song name of music playing in a browser brings the browser window forward, not the tab.
 - Switching to a Claude Code session brings its terminal window forward, but not a specific Windows Terminal tab, and not a terminal running as administrator. Claude Code sends no event when a turn is interrupted with Esc, so that session shows as idle after 2 minutes.
 
 ## Troubleshooting
@@ -112,11 +114,11 @@ island keeps a small timing log at `%APPDATA%\island\island.log`: when it starte
 
 ## Privacy
 
-The only network traffic is the update check: every 6 hours the app asks GitHub for the latest release, and downloads the installer when there is a newer one. No identifiers or usage data are sent, and turning off *Update automatically* in Settings stops it. Otherwise the app reads what Windows' media controls publish, captures the screen behind the island only to blur it (in memory, never saved), listens to your speakers' output only to move the equalizer bars, and, with Claude Code switched on, receives session events over a local pipe that only your Windows account can write to. The timing log holds times and states only, no titles, file names or Claude Code text, and stays on your PC. [SECURITY.md](SECURITY.md) lists everything the app accesses and how to report a vulnerability.
+The only network traffic is the update check: every 6 hours the app asks GitHub for the latest release, and downloads the installer when there is a newer one. No identifiers or usage data are sent, and turning off *Update automatically* in Settings stops it. Otherwise the app reads what Windows' media controls publish (artist links come from a list that ships with the app, so looking one up never leaves your PC), captures the screen behind the island only to blur it (in memory, never saved), listens to your speakers' output only to move the equalizer bars, and, with Claude Code switched on, receives session events over a local pipe that only your Windows account can write to. The timing log holds times and states only, no titles, file names or Claude Code text, and stays on your PC. [SECURITY.md](SECURITY.md) lists everything the app accesses and how to report a vulnerability.
 
 ## How it works
 
-The app is built on Electron. A main process polls the cursor and opens the island; a single transparent, click-through window draws it on a canvas, including its own glass, since Windows cannot blur behind a non-rectangular window. Two small C# helpers, compiled with the C# compiler that ships with Windows, read Windows' media sessions and receive Claude Code's hooks.
+The app is built on Electron. A main process polls the cursor and opens the island; a single transparent, click-through window draws it on a canvas, including its own glass, since Windows cannot blur behind a non-rectangular window. Two small C# helpers, compiled with the C# compiler that ships with Windows, read Windows' media sessions, and receive Claude Code's hooks and bring windows to the front.
 
 ```mermaid
 flowchart LR
@@ -145,4 +147,4 @@ bun run dist         # build the installer into dist\
 
 ## License
 
-[MIT](LICENSE). Inspired by [Pillar](https://github.com/warpirate/pillar-dynamic-island-for-windows) (MIT) and [notchX](https://github.com/rahozosman/notchX) (ideas only; no code used).
+[MIT](LICENSE). Artist links use [MusicBrainz](https://musicbrainz.org) data (CC0). Inspired by [Pillar](https://github.com/warpirate/pillar-dynamic-island-for-windows) (MIT) and [notchX](https://github.com/rahozosman/notchX) (ideas only; no code used).
