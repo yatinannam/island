@@ -109,10 +109,21 @@ It follows `GlobalSystemMediaTransportControlsSessionManager.GetCurrentSession()
 | `state` | `app`, `title`, `artist`, `album`, `status` (`playing`, `paused`, `stopped`, `changing`, `opened`, `closed`), `position` and `duration` in ms (from the timeline's start), `updatedAt` (Unix ms of the position), `canToggle`, `canNext`, `canPrev`, `canSeek`; or `{ "type": "state", "none": true }` |
 | `art` | `key` (app, title, artist, album), `mime`, `data` (base64 thumbnail, or `null`; retried on the next event when an app publishes the title before the artwork) |
 | `error` | `message` |
+| `privacy` | `cam`, `mic`: names of the apps using the camera / microphone now (see [Camera and mic dot](#camera-and-mic-dot)) |
 
 **stdin:** one command per line: `toggle`, `next`, `prev`, `seek <ms>`.
 
 The renderer extrapolates the position as `position + (now − updatedAt)` while playing, applies play/pause and seeks immediately, and ignores positions reported in the 1.5 s after a seek. `MediaHelper` restarts the helper with a growing delay, up to 5 times.
+
+### Song change
+
+While the island is open, a new song (app, title or artist changed) slides: the artwork and the title/artist block move 18 px out and fade with a 3 px blur (130 ms), then the new ones come in from 22 px on the other side (340 ms, `cubic-bezier(0.2, 0.9, 0.25, 1.12)`, the text 40 ms after the artwork), using the Web Animations API on those two elements only. They come in from the left within 4 s of the island's own Previous button, otherwise from the right. An artwork event that arrives during the slide-out is held; if the new song has no artwork yet when it slides in (`artKey`, `app|title|artist|album` as `smtc.exe` sends it, differs), the placeholder shows and the image fades in later. A change during a slide jumps straight to the slide-in. Closed or with Windows animation effects off (`prefers-reduced-motion`), the swap is instant.
+
+### Camera and mic dot
+
+Windows records camera and microphone use per app under `HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam` and `\microphone`: one subkey per packaged app (`MSTeams_8wekyb3d8bbwe`) and, under `NonPackaged`, one per exe path with `#` for `\`. An app is using the device while its `LastUsedTimeStop` is 0 (and `LastUsedTimeStart` is set); an unpackaged one only while a process with its exe name runs, since an app that crashed mid-use can leave the 0 behind (the 60 s rescan then clears it). A background thread in `smtc.exe` arms `RegNotifyChangeKeyValue` on both keys (subtree, name and value changes), waits (with a 60 s safety rescan), waits 150 ms more to merge a burst, rescans and prints a `privacy` line only when the set of names changed. Names: an exe's file description ("Google Chrome"), else its file name; a packaged app's name with the publisher id dropped and CamelCase split ("MS Teams"). `ISLAND_PRIVACY_ROOT` points the watcher at another `HKCU` key (tests). The island's own audio loopback for the equalizer is not recorded as microphone use.
+
+Main forwards `{ cam, mic, closed }` (empty lists when *Camera and mic dot* is off) and shows the window if the closed notch needs it before the first open. The page shows one 6 px dot in the top strip, right edge 24 px in (over the equalizer), centered on the page dots' line: green for the camera, an orange rounded square for the mic alone (so it differs without color); `#248a3d` / `#c93400` in light theme. A 20×15 hover area shows the app names. With *Show it while the island is closed* on, `body.privacy-notch` sizes the closed island to 64×18 (before `.peek` and `.open` in the CSS, which win); the canvas draws it like any other size but always with the material's opaque fill and no song tint (screen capture may still run for 4 s after a close and would freeze its last frame there). It takes no mouse input. When it goes, `notch-out` keeps it 64 px wide while it shrinks, instead of widening to the closed 150 px.
 
 ### Song and artist links
 
@@ -204,6 +215,8 @@ For tests, `ISLAND_UPDATE_URL` can point the check at a local server (`http://12
 | `closeDelay` | `120` | 0–1000 ms | Time outside the island before closing |
 | `claudeSound` | `true` | bool | Sounds for Claude Code peeks |
 | `autoUpdate` | `true` | bool | Check for, download and install updates automatically |
+| `privacyDot` | `true` | bool | The camera/mic dot |
+| `privacyClosed` | `false` | bool | Also show it in a small notch while the island is closed |
 | `trayPromotedGuids` | `[]` | string[] | Internal: tray icons already moved to the taskbar once |
 
 *Start with Windows* is not stored here; it is the login item of the running executable (`app.setLoginItemSettings`). The Claude Code switch is not stored either; it reflects Claude Code's own settings. Changing a look setting keeps the island open on the primary display as a live preview until the flyout closes.
@@ -231,6 +244,7 @@ Island window (`preload.js`, `window.island`):
 | main → renderer | `shelf` | `[{ id, name, dir, thumb }]` |
 | renderer → main | `media-cmd` | `toggle`, `next`, `prev` or `seek <ms>` (validated) |
 | renderer → main | `open-player` / `open-artist` | none / index into the media state's `artists` |
+| main → renderer | `privacy` | `{ cam: string[], mic: string[], closed }` (also in `snapshot`) |
 | renderer → main | `hold` | `boolean` (progress-bar drag) |
 | renderer → main | `shape-size` | island height for hit-testing |
 | renderer → main | `shelf-add` / `shelf-add-data` | `string[]` / `{ name, bytes }` |

@@ -43,7 +43,8 @@ When a task finishes or Claude needs your input, the closed island shows a small
 ### More
 
 - A glass background that blurs the desktop behind the island, like Windows acrylic, tinted by the album art. It follows light and dark mode; a solid background is available in Settings.
-- Spring animations for opening, closing and switching pages. When you swipe, the pages follow your fingers and settle on the next page.
+- Spring animations for opening, closing and switching pages. When you swipe, the pages follow your fingers and settle on the next page. A new song slides in from the side you skipped to.
+- A small dot while an app uses your camera (green) or microphone (an orange square), like on a Mac. Hover it to see which apps. A setting also shows it in a tiny notch while the island is closed.
 - Never takes focus from the app you are typing in, lets clicks through while closed, and holds peeks while a fullscreen app or Do Not Disturb is on.
 - Works over fullscreen videos and games too: rest the cursor at the top and the island drops down.
 - Can start with Windows (a switch in Settings), and updates itself from GitHub Releases while your PC is idle.
@@ -81,7 +82,7 @@ Settings, the shelf and a small timing log are stored in `%APPDATA%\island`. Uni
 | Open Settings | Click the tray icon |
 | Quit | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Q</kbd>, or right-click the tray icon |
 
-Settings include the background (glass or solid), transparency, album-art tint, open and close delays, starting with Windows, keeping the tray icon on the taskbar, clearing the shelf, Claude Code, and updates.
+Settings include the background (glass or solid), transparency, album-art tint, open and close delays, starting with Windows, keeping the tray icon on the taskbar, the camera and mic dot, clearing the shelf, Claude Code, and updates.
 
 ## Claude Code
 
@@ -104,6 +105,7 @@ Peeks show only the project folder name, the status and the tool name, never you
 - In glass mode the island does not appear in screenshots or screen recordings: it is excluded from screen capture so that it can blur what is behind it. Switch to the solid background to record it.
 - The island's window stays above fullscreen apps, fully transparent and click-through while closed, so it can open over them. Exclusive-fullscreen games are not overlaid.
 - Tested on single-display setups only.
+- The camera and mic dot shows apps that Windows records for your account (the same list as *Settings > Privacy & security > Camera*); system services that use the camera are not shown.
 - Apps that don't use Windows' media controls don't appear, and apps that publish no timeline show no progress bar or seeking.
 - Spotify tells Windows only a song's first artist, so only that artist is shown and linked. Artists that [MusicBrainz](https://musicbrainz.org) doesn't link to Spotify yet, very new ones for example, names several artists share, and artists with more than one Spotify profile open Spotify's search instead of the profile. Clicking the song name of music playing in a browser brings the browser window forward, not the tab.
 - Switching to a Claude Code session brings its terminal window forward, but not a specific Windows Terminal tab, and not a terminal running as administrator. Claude Code sends no event when a turn is interrupted with Esc, so that session shows as idle after 2 minutes.
@@ -114,7 +116,7 @@ island keeps a small timing log at `%APPDATA%\island\island.log`: when it starte
 
 ## Privacy
 
-The only network traffic is the update check: every 6 hours the app asks GitHub for the latest release, and downloads the installer when there is a newer one. No identifiers or usage data are sent, and turning off *Update automatically* in Settings stops it. Otherwise the app reads what Windows' media controls publish (artist links come from a list that ships with the app, so looking one up never leaves your PC), captures the screen behind the island only to blur it (in memory, never saved), listens to your speakers' output only to move the equalizer bars, and, with Claude Code switched on, receives session events over a local pipe that only your Windows account can write to. The timing log holds times and states only, no titles, file names or Claude Code text, and stays on your PC. [SECURITY.md](SECURITY.md) lists everything the app accesses and how to report a vulnerability.
+The only network traffic is the update check: every 6 hours the app asks GitHub for the latest release, and downloads the installer when there is a newer one. No identifiers or usage data are sent, and turning off *Update automatically* in Settings stops it. Otherwise the app reads what Windows' media controls publish (artist links come from a list that ships with the app, so looking one up never leaves your PC), reads which apps Windows records as using the camera or microphone (it never opens either itself), captures the screen behind the island only to blur it (in memory, never saved), listens to your speakers' output only to move the equalizer bars, and, with Claude Code switched on, receives session events over a local pipe that only your Windows account can write to. The timing log holds times and states only, no titles, file names or Claude Code text, and stays on your PC. [SECURITY.md](SECURITY.md) lists everything the app accesses and how to report a vulnerability.
 
 ## How it works
 

@@ -53,6 +53,7 @@ There is no automated UI test suite yet; changes are verified on a real Windows 
 | `ISLAND_CSS=<css>` | Inject CSS into the island page |
 | `ISLAND_UPDATE_URL=<url>` | Check a local fake "latest release" (`http://127.0.0.1:<port>/...` only) instead of GitHub; also enables updates in a development copy |
 | `CLAUDE_CONFIG_DIR=<folder>` | Claude Code's own setting for its config folder; island reads and writes its hooks there |
+| `ISLAND_PRIVACY_ROOT=<HKCU subkey>` | Watch `HKCU\<subkey>\webcam` and `\microphone` instead of Windows' privacy records, to test the camera/mic dot with fake entries (`reg add ... /v LastUsedTimeStart /t REG_QWORD /d 1`, `LastUsedTimeStop` 0 = in use; an entry under `NonPackaged` counts only while its exe is running, so name one that is) |
 | `ISLAND_ARTISTS=<file.tsv>` | Use this artist list instead of `media/artists.tsv` (an empty file makes every artist open a search) |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd> / <kbd>Q</kbd> / <kbd>J</kbd> | Pin the island open / quit / go to the Claude Code session that needs you (only while Claude Code is on) |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>D</kbd> | Mark a glitch in `%APPDATA%\island\island.log`, with the last 15 s of swipes |
