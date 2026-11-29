@@ -38,8 +38,13 @@
     --err: #ff453a;
     --on-status: rgba(0, 0, 0, 0.82);
     --banner: rgba(58, 58, 62, 0.94);
+    /* Camera / mic in use (macOS colors; darker in light theme for 3:1 contrast) */
+    --cam: #30d158;
+    --mic: #ff9f0a;
   }
   body.light {
+    --cam: #248a3d;
+    --mic: #c93400;
     --ok: #28a745;
     --warn: #e07c00;
     --err: #e5323b;
@@ -78,6 +83,13 @@
     transition-property: width, height;
     transition-duration: var(--dur-close);
     transition-timing-function: var(--ease-close);
+  }
+  /* Camera or mic in use while the island is closed (setting, off by default):
+     a small notch holds the dot. Before .peek and .open, which win. */
+  .privacy-notch .island {
+    width: 64px; height: 18px;
+    transition-duration: var(--dur-open);
+    transition-timing-function: var(--ease-open);
   }
   /* A live-activity peek: the closed island drops a small pill on its own.
      Before .open .island, so opening from a peek wins. */
@@ -142,6 +154,35 @@
     font-size: 12.5px; color: var(--label-2); margin-top: 1px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
+  /* Camera / mic in use: one 6 px dot in the top strip, right edge over the
+     equalizer's, centered on the page dots' line; same place on every page.
+     Green = camera (usually with the mic), orange rounded square = mic only, so
+     the two differ without color. Hover (20x15 area) lists the apps. */
+  .privacy {
+    position: absolute; top: 0; right: 17px; z-index: 3; width: 20px; height: 15px;
+    padding-right: 7px; box-sizing: border-box; display: none; align-items: center; justify-content: flex-end;
+  }
+  .privacy.on { display: flex; }
+  .pdot {
+    width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--cam);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+    transform: scale(0.6); opacity: 0;
+    transition: transform 180ms cubic-bezier(0.2, 0.9, 0.3, 1.2), opacity 180ms ease, border-radius 150ms ease, background 150ms ease;
+  }
+  .pdot.mic { background: var(--mic); border-radius: 1.5px; }
+  .pdot.shown { transform: scale(1); opacity: 1; }
+  .ptip {
+    position: absolute; top: 17px; right: 0; padding: 4px 8px; border-radius: 6px;
+    background: var(--banner); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+    font-size: 11px; line-height: 15px; white-space: nowrap; text-align: right; color: var(--label);
+    opacity: 0; transform: translateY(-2px); pointer-events: none;
+    transition: opacity 120ms ease, transform 120ms ease;
+  }
+  .privacy:hover .ptip { opacity: 1; transform: none; transition-delay: 120ms; }
+  /* The same dot in the closed notch */
+  .notch-dot { position: absolute; left: 50%; top: 6px; margin-left: -3px; display: none; }
+  .notch-dot.shown { display: block; }
+  .privacy-notch:not(.open):not(.peek) .notch-dot.shown { transform: scale(1); opacity: 1; }
   /* Song and artist names are links: they look like plain text until hovered,
      and only the text itself is clickable (not the row) */
   .lnk {
@@ -406,8 +447,10 @@
   <canvas id="glass"></canvas>
   <div class="island" id="island">
     <div class="shape" id="shape">
+      <i class="pdot notch-dot" id="notchDot"></i>
       <div class="content">
         <div class="dots"><button id="dot0" title="Music"></button><button id="dot1" title="Shelf"></button><button id="dot2" title="Claude Code"></button></div>
+        <div class="privacy" id="privacy"><i class="pdot" id="pdot"></i><span class="ptip" id="ptip"></span></div>
         <div class="banner" id="banner"></div>
         <div class="pages" id="pages">
         <section class="pg" id="pgMusic">
@@ -861,12 +904,109 @@
     body.classList.toggle('idle', idle);
     body.classList.toggle('playing', isPlaying());
     body.classList.toggle('seekable', !idle && !!media.canSeek && media.duration > 0);
-    renderNames(idle);
+    // A different song while the island is open slides in; closed, it just swaps.
+    const song = idle ? '' : [media.app, media.title, media.artist].join('\u0001');
+    const changed = shownSong && song && song !== shownSong;
+    shownSong = song;
+    if (changed && body.classList.contains('open') && !reduceMotion.matches) slideSong(() => renderNames(idle));
+    else renderNames(idle);
     $('prev').disabled = idle || !media.canPrev;
     $('next').disabled = idle || !media.canNext;
     $('play').disabled = idle || !media.canToggle;
     if (idle) setArt(null);
     renderProgress();
+  }
+
+  // Song change: the artwork and the names slide out and the new ones slide in,
+  // from the right after next or a song that ended, from the left after the
+  // island's own previous button. The artwork often arrives after the title: one
+  // that arrives during the slide-out waits; if none has come when the new song
+  // slides in, the placeholder shows and the image fades in when it comes.
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let shownSong = '';
+  let lastSkip = null;    // { dir, at } from the previous / next buttons
+  let songAnim = null;    // { phase: 'out' | 'in', anims }
+  let heldArt;            // an artwork event held during the slide-out
+  let artKey = null;      // key of the artwork on screen (app|title|artist|album, as smtc.exe sends it)
+
+  function slideSong(apply) {
+    const dir = lastSkip && Date.now() - lastSkip.at < 4000 ? lastSkip.dir : 1;
+    lastSkip = null;
+    const els = [$('art'), $('title').parentElement];
+    if (songAnim) { // another change mid-slide: jump to the new song
+      songAnim.anims.forEach((a) => a.cancel());
+      songAnim = null;
+      slideIn(apply, els, dir);
+      return;
+    }
+    const anims = els.map((el, k) => el.animate([
+      { transform: 'none', opacity: 1, filter: 'blur(0)' },
+      { transform: `translateX(${-dir * 18}px)`, opacity: 0, filter: 'blur(3px)' },
+    ], { duration: 130, delay: k * 25, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }));
+    const out = { phase: 'out', anims };
+    songAnim = out;
+    Promise.all(anims.map((a) => a.finished)).then(() => {
+      if (songAnim !== out) return;
+      anims.forEach((a) => a.cancel());
+      songAnim = null;
+      slideIn(apply, els, dir);
+    }).catch(() => {}); // cancelled by a newer change
+  }
+
+  function slideIn(apply, els, dir) {
+    apply();
+    if (heldArt !== undefined) {
+      const a = heldArt;
+      heldArt = undefined;
+      onArt(a);
+    }
+    if (artKey !== [media.app, media.title, media.artist, media.album].join('|')) {
+      $('art').classList.remove('has'); // the old song's image must not slide back in
+      artUrl = null;
+    }
+    const anims = els.map((el, k) => el.animate([
+      { transform: `translateX(${dir * 22}px)`, opacity: 0, filter: 'blur(3px)' },
+      { transform: 'none', opacity: 1, filter: 'blur(0)' },
+    ], { duration: 340, delay: k * 40, easing: 'cubic-bezier(0.2, 0.9, 0.25, 1.12)', fill: 'backwards' }));
+    const inn = { phase: 'in', anims };
+    songAnim = inn;
+    Promise.all(anims.map((a) => a.finished)).then(() => { if (songAnim === inn) songAnim = null; }).catch(() => {});
+  }
+
+  function onArt(a) {
+    if (songAnim && songAnim.phase === 'out') { heldArt = a; return; }
+    artKey = a ? a.key : null;
+    setArt(a && a.url);
+  }
+
+  // ===== Camera and mic in use ===============================================
+  let privacy = { cam: [], mic: [], closed: false };
+
+  function renderPrivacy() {
+    const cam = privacy.cam.length > 0, mic = privacy.mic.length > 0, any = cam || mic;
+    const box = $('privacy'), dot = $('pdot'), notchDot = $('notchDot');
+    const appeared = any && !box.classList.contains('on');
+    box.classList.toggle('on', any);
+    for (const d of [dot, notchDot]) d.classList.toggle('mic', !cam && mic);
+    notchDot.classList.toggle('shown', any);
+    // Paint once at the start size so the dot scales in.
+    if (appeared) requestAnimationFrame(() => requestAnimationFrame(() => dot.classList.toggle('shown', box.classList.contains('on'))));
+    else dot.classList.toggle('shown', any);
+    $('ptip').replaceChildren(...[
+      cam ? 'Camera: ' + privacy.cam.join(', ') : '',
+      mic ? 'Microphone: ' + privacy.mic.join(', ') : '',
+    ].filter(Boolean).map((t) => { const d = document.createElement('div'); d.textContent = t; return d; }));
+    const notch = any && privacy.closed;
+    if (body.classList.contains('privacy-notch') !== notch) {
+      body.classList.toggle('privacy-notch', notch);
+      kick();
+    }
+  }
+
+  function onPrivacy(p) {
+    const list = (v) => (Array.isArray(v) ? v.filter((s) => typeof s === 'string').slice(0, 20) : []);
+    privacy = p ? { cam: list(p.cam), mic: list(p.mic), closed: !!p.closed } : { cam: [], mic: [], closed: false };
+    renderPrivacy();
   }
 
   // The song name opens the playing app; each artist main resolved (Spotify only)
@@ -1076,7 +1216,8 @@
   window.island.onCapture((info) => startCapture(info));
   window.island.onConfig(applyConfig);
   window.island.onMedia(onMediaState);
-  window.island.onArt((a) => setArt(a && a.url));
+  window.island.onArt(onArt);
+  window.island.onPrivacy(onPrivacy);
 
 
   $('play').addEventListener('click', () => {
@@ -1096,8 +1237,8 @@
     if (l.dataset.link === 'player') window.island.openPlayer();
     else if (l.dataset.artist !== undefined) window.island.openArtist(Number(l.dataset.artist));
   });
-  $('next').addEventListener('click', () => window.island.media('next'));
-  $('prev').addEventListener('click', () => window.island.media('prev'));
+  $('next').addEventListener('click', () => { lastSkip = { dir: 1, at: Date.now() }; window.island.media('next'); });
+  $('prev').addEventListener('click', () => { lastSkip = { dir: -1, at: Date.now() }; window.island.media('prev'); });
   // Click or drag anywhere on the bar's grab area; seek on release.
   const scrub = $('scrub');
   function scrubTo(e) {
@@ -1424,7 +1565,8 @@
   window.island.snapshot().then((snap) => {
     applyConfig(snap.config);
     onMediaState(snap.media);
-    if (snap.art) setArt(snap.art.url);
+    if (snap.art) onArt(snap.art);
+    onPrivacy(snap.privacy);
     renderShelf(snap.shelf);
   });
 </script>
