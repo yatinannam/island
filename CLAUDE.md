@@ -72,7 +72,9 @@ Windows 11 app that gives a Mac-style top "island": a glass notch-shaped island 
 ## Roadmap
 
 Done: music, glass, settings, tray, file shelf, installer, live equalizer, live activities (Claude Code), smooth swiping (0.3.0), auto-update (0.4.0), login/swipe fixes + island.log (0.4.1), subagents on the Claude Code page (0.5.0; tested with real `claude -p` runs into the dev island; not tested: a real permission prompt inside a subagent in an interactive session, real clicks on agent lines), song and artist links (0.6.0). **Dropped (2026-11-28): Spotify like button and Up next** (see Song and artist links). **Dropped (2026-11-18): hide over fullscreen apps.** Yatin wants the dropdown to work over fullscreen apps too (videos, games); do not hide the island or block the hot zone in fullscreen. Peeks still wait during fullscreen (unchanged). **Dropped (2026-11-18): jingle.** A friend's project (opdhaker.dev/projects/jingle, MIT, Go git-hook CLI that plays a sound on commit/push, macOS/Linux only); a commit/push peek like it was offered and Yatin declined. Yatin chose to skip the rest for now and plan later only if needed:
-- Track-change peek, volume/brightness indicator, timer, clipboard history, battery peek, code signing.
+- Volume/brightness indicator, timer, clipboard history, code signing.
+
+**Dropped (2026-11-30): song-change peek, always-visible mini pill while music plays, battery peek.** Yatin: "remove completely from our plans". Do not propose them again. Two other ideas from the same list (artwork slide on song change, camera/mic in-use dot) are being shown to him as a demo first.
 
 ## Known limits
 
