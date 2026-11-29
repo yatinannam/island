@@ -409,7 +409,7 @@ static class Smtc {
             using (var np = key.OpenSubKey(sub)) {
               if (np == null) continue;
               foreach (var exe in np.GetSubKeyNames()) {
-                if (Active(np, exe)) Add(names, ExeName(exe));
+                if (Active(np, exe) && Running(exe)) Add(names, ExeName(exe));
               }
             }
           } else if (Active(key, sub)) {
@@ -434,6 +434,21 @@ static class Smtc {
         }
       } catch (Exception) {
         return false;
+      }
+    }
+
+    // An app that crashed while using the device can leave LastUsedTimeStop at 0
+    // for good: an unpackaged entry counts only while a process with that exe name
+    // runs (checked on each scan; the 60 s rescan clears a crashed one).
+    static bool Running(string sub) {
+      try {
+        string name = Path.GetFileNameWithoutExtension(sub.Replace('#', '\\'));
+        var procs = Process.GetProcessesByName(name);
+        bool any = procs.Length > 0;
+        foreach (var p in procs) p.Dispose();
+        return any;
+      } catch (Exception) {
+        return true; // can't tell: show the dot rather than hide real use
       }
     }
 

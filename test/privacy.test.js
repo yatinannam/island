@@ -10,7 +10,9 @@ const { build, MediaHelper } = require('../media/helper');
 
 const ROOT = `Software\\island-test-privacy-${crypto.randomBytes(6).toString('hex')}`;
 const HK = `HKCU\\${ROOT}`;
-const NOTEPAD = `${HK}\\webcam\\NonPackaged\\C:#Windows#System32#notepad.exe`;
+// An exe that surely runs (this test's own node.exe): unpackaged entries count only while their exe runs.
+const NODE = `${HK}\\webcam\\NonPackaged\\${process.execPath.replace(/\\/g, '#')}`;
+const GONE = `${HK}\\webcam\\NonPackaged\\C:#nowhere#island-test-not-running.exe`;
 const TEAMS = `${HK}\\microphone\\MSTeams_8wekyb3d8bbwe`;
 
 function reg(...args) {
@@ -74,33 +76,39 @@ test('start: nothing in use', async () => {
   assert.deepStrictEqual(m, { type: 'privacy', cam: [], mic: [] });
 });
 
-let notepadName;
+let nodeName;
 
 test('an unpackaged exe using the camera shows by its description', async () => {
-  qword(NOTEPAD, 'LastUsedTimeStop', 0);
-  qword(NOTEPAD, 'LastUsedTimeStart', 1);
+  qword(NODE, 'LastUsedTimeStop', 0);
+  qword(NODE, 'LastUsedTimeStart', 1);
   const m = await waitFor((x) => x.cam.length > 0);
   assert.strictEqual(m.cam.length, 1, JSON.stringify(m));
-  assert.ok(/notepad/i.test(m.cam[0]), m.cam[0]);
+  assert.ok(/node/i.test(m.cam[0]), m.cam[0]);
   assert.deepStrictEqual(m.mic, []);
-  notepadName = m.cam[0];
+  nodeName = m.cam[0];
+});
+
+test('an unpackaged exe that is not running does not show (crashed while in use)', async () => {
+  qword(GONE, 'LastUsedTimeStop', 0);
+  qword(GONE, 'LastUsedTimeStart', 1);
+  await assert.rejects(waitFor(() => true, 1500));
 });
 
 test('a packaged app using the microphone shows with split words', async () => {
   qword(TEAMS, 'LastUsedTimeStop', 0);
   qword(TEAMS, 'LastUsedTimeStart', 1);
   const m = await waitFor((x) => x.mic.length > 0);
-  assert.deepStrictEqual(m, { type: 'privacy', cam: [notepadName], mic: ['MS Teams'] });
+  assert.deepStrictEqual(m, { type: 'privacy', cam: [nodeName], mic: ['MS Teams'] });
 });
 
 test('a stop time takes the camera entry out', async () => {
-  qword(NOTEPAD, 'LastUsedTimeStop', 5);
+  qword(NODE, 'LastUsedTimeStop', 5);
   const m = await waitFor((x) => x.cam.length === 0);
   assert.deepStrictEqual(m, { type: 'privacy', cam: [], mic: ['MS Teams'] });
 });
 
 test('no line when nothing changed', async () => {
-  qword(NOTEPAD, 'LastUsedTimeStop', 6);
+  qword(NODE, 'LastUsedTimeStop', 6);
   await assert.rejects(waitFor(() => true, 1000));
 });
 

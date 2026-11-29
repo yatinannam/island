@@ -291,6 +291,9 @@ function createWindow() {
       pinned = true;
       openIsland(screen.getPrimaryDisplay());
     }
+    // smtc.exe reports camera/mic use once at start: if that came before the page
+    // was ready, the closed notch still needs the window shown.
+    sendPrivacy();
   });
   // A crashed island page would stay dead (and invisible) until a restart.
   win.webContents.on('render-process-gone', (_e, details) => {
@@ -810,12 +813,15 @@ function sendPrivacy() {
   const counts = `${p.cam.length}/${p.mic.length}`;
   if (counts !== privacyCounts) { privacyCounts = counts; diag.write('privacy: camera', p.cam.length, 'mic', p.mic.length); }
   // The window is first shown on the first open; the closed notch may come before that.
-  if (p.closed && (p.cam.length || p.mic.length) && ready && !isOpen && !win.isVisible()) {
-    const d = screen.getPrimaryDisplay();
-    current = d;
-    win.setBounds(windowBounds(d));
+  // Re-assert topmost like a peek does: another topmost window may sit above us.
+  if (p.closed && (p.cam.length || p.mic.length) && ready && !isOpen && win && !win.isDestroyed()) {
+    if (!win.isVisible()) {
+      const d = screen.getPrimaryDisplay();
+      current = d;
+      win.setBounds(windowBounds(d));
+      win.showInactive();
+    }
     win.setAlwaysOnTop(true, 'screen-saver');
-    win.showInactive();
   }
   send('privacy', p);
 }

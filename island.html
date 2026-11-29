@@ -91,6 +91,8 @@
     transition-duration: var(--dur-open);
     transition-timing-function: var(--ease-open);
   }
+  /* The notch going away: shrink at its own width, not widening to the closed 150 px */
+  .notch-out .island { width: 64px; }
   /* A live-activity peek: the closed island drops a small pill on its own.
      Before .open .island, so opening from a peek wins. */
   .peek .island {
@@ -179,10 +181,9 @@
     transition: opacity 120ms ease, transform 120ms ease;
   }
   .privacy:hover .ptip { opacity: 1; transform: none; transition-delay: 120ms; }
-  /* The same dot in the closed notch */
+  /* The same dot in the closed notch (its own class: .pdot.shown would also show it open) */
   .notch-dot { position: absolute; left: 50%; top: 6px; margin-left: -3px; display: none; }
-  .notch-dot.shown { display: block; }
-  .privacy-notch:not(.open):not(.peek) .notch-dot.shown { transform: scale(1); opacity: 1; }
+  .privacy-notch:not(.open):not(.peek) .notch-dot.notch-on { display: block; transform: scale(1); opacity: 1; }
   /* Song and artist names are links: they look like plain text until hovered,
      and only the text itself is clickable (not the row) */
   .lnk {
@@ -698,6 +699,10 @@
     const m = material();
     const path = notchPath(innerWidth / 2, w, h);
     const openness = Math.min(1, h / SHAPE_H);
+    // The camera/mic notch is the material's opaque fill: no glass (capture may
+    // still be up for 4 s after a close, and would freeze its last frame there)
+    // and no song tint.
+    const notchOnly = body.classList.contains('privacy-notch') && !body.classList.contains('open') && !body.classList.contains('peek');
 
     // Shadow, cast by an opaque fill that the material then covers.
     ctx.save();
@@ -710,7 +715,7 @@
 
     ctx.save();
     ctx.clip(path);
-    if (cfg.glass && cap && blurMap) {
+    if (cfg.glass && cap && blurMap && !notchOnly) {
       const fade = Math.min(1, (performance.now() - glassReadyAt) / 180);
       ctx.globalAlpha = fade;
       ctx.drawImage(blurCanvas, blurMap.x, blurMap.y, blurMap.w, blurMap.h, 0, 0, innerWidth, innerHeight);
@@ -728,7 +733,7 @@
       ctx.fillRect(0, 0, innerWidth, innerHeight);
       ctx.globalAlpha = 1;
       if (fade < 1) dirty = true;
-    } else {
+    } else if (!notchOnly) {
       drawSongTint();
     }
     // Hairline edge, skipping the top edge that touches the screen border.
@@ -899,8 +904,10 @@
     $('remaining').textContent = '-' + fmt(dur - pos);
   }
 
+  const isIdle = () => media.none || (!media.title && !media.artist);
+
   function renderMedia() {
-    const idle = media.none || (!media.title && !media.artist);
+    const idle = isIdle();
     body.classList.toggle('idle', idle);
     body.classList.toggle('playing', isPlaying());
     body.classList.toggle('seekable', !idle && !!media.canSeek && media.duration > 0);
@@ -908,8 +915,10 @@
     const song = idle ? '' : [media.app, media.title, media.artist].join('\u0001');
     const changed = shownSong && song && song !== shownSong;
     shownSong = song;
-    if (changed && body.classList.contains('open') && !reduceMotion.matches) slideSong(() => renderNames(idle));
-    else renderNames(idle);
+    // Names render when the new song slides in (from the media at that moment), not
+    // during the slide-out, when more states for the same song can arrive.
+    if (changed && body.classList.contains('open') && !reduceMotion.matches) slideSong(() => renderNames(isIdle()));
+    else if (!(songAnim && songAnim.phase === 'out')) renderNames(idle);
     $('prev').disabled = idle || !media.canPrev;
     $('next').disabled = idle || !media.canNext;
     $('play').disabled = idle || !media.canToggle;
@@ -960,10 +969,8 @@
       heldArt = undefined;
       onArt(a);
     }
-    if (artKey !== [media.app, media.title, media.artist, media.album].join('|')) {
-      $('art').classList.remove('has'); // the old song's image must not slide back in
-      artUrl = null;
-    }
+    // The old song's image (and tint) must not slide back in.
+    if (artKey !== [media.app, media.title, media.artist, media.album].join('|')) setArt(null);
     const anims = els.map((el, k) => el.animate([
       { transform: `translateX(${dir * 22}px)`, opacity: 0, filter: 'blur(3px)' },
       { transform: 'none', opacity: 1, filter: 'blur(0)' },
@@ -981,6 +988,7 @@
 
   // ===== Camera and mic in use ===============================================
   let privacy = { cam: [], mic: [], closed: false };
+  let notchOutTimer = 0;
 
   function renderPrivacy() {
     const cam = privacy.cam.length > 0, mic = privacy.mic.length > 0, any = cam || mic;
@@ -988,7 +996,7 @@
     const appeared = any && !box.classList.contains('on');
     box.classList.toggle('on', any);
     for (const d of [dot, notchDot]) d.classList.toggle('mic', !cam && mic);
-    notchDot.classList.toggle('shown', any);
+    notchDot.classList.toggle('notch-on', any);
     // Paint once at the start size so the dot scales in.
     if (appeared) requestAnimationFrame(() => requestAnimationFrame(() => dot.classList.toggle('shown', box.classList.contains('on'))));
     else dot.classList.toggle('shown', any);
@@ -999,6 +1007,9 @@
     const notch = any && privacy.closed;
     if (body.classList.contains('privacy-notch') !== notch) {
       body.classList.toggle('privacy-notch', notch);
+      clearTimeout(notchOutTimer);
+      body.classList.toggle('notch-out', !notch);
+      if (!notch) notchOutTimer = setTimeout(() => body.classList.remove('notch-out'), 600);
       kick();
     }
   }
