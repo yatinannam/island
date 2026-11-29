@@ -792,7 +792,34 @@ ipcMain.on('open-artist', (_e, i) => {
 
 ipcMain.handle('snapshot', async () => ({
   config: config(), media: media.state, art: media.art, shelf: await shelfPayload(), activity: activityPayload(),
+  privacy: privacyPayload(),
 }));
+
+// Camera and mic in use (smtc.exe watches Windows' privacy records): the dot,
+// and with the setting on, a small notch while the island is closed.
+function privacyPayload() {
+  const s = settings.values;
+  const p = media.privacy || { cam: [], mic: [] };
+  if (!s.privacyDot) return { cam: [], mic: [], closed: false };
+  return { cam: p.cam, mic: p.mic, closed: s.privacyClosed };
+}
+
+let privacyCounts = '';
+function sendPrivacy() {
+  const p = privacyPayload();
+  const counts = `${p.cam.length}/${p.mic.length}`;
+  if (counts !== privacyCounts) { privacyCounts = counts; diag.write('privacy: camera', p.cam.length, 'mic', p.mic.length); }
+  // The window is first shown on the first open; the closed notch may come before that.
+  if (p.closed && (p.cam.length || p.mic.length) && ready && !isOpen && !win.isVisible()) {
+    const d = screen.getPrimaryDisplay();
+    current = d;
+    win.setBounds(windowBounds(d));
+    win.setAlwaysOnTop(true, 'screen-saver');
+    win.showInactive();
+  }
+  send('privacy', p);
+}
+media.on('privacy', sendPrivacy);
 
 // ---- file shelf --------------------------------------------------------------
 
@@ -874,6 +901,7 @@ ipcMain.on('settings-set', (_e, patch) => {
   if (looks) preview();
   if (updatesOn) autoCheck();
   applyConfig();
+  if ('privacyDot' in patch || 'privacyClosed' in patch) sendPrivacy();
 });
 
 ipcMain.on('settings-action', (_e, action) => {

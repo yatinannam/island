@@ -216,6 +216,26 @@
       </div>
     </div>
 
+    <h2>Camera and mic</h2>
+    <div class="card">
+      <div class="row">
+        <div class="text">
+          <div>Camera and mic dot</div>
+          <div class="desc">A green or orange dot on the island while an app uses them</div>
+        </div>
+        <span class="state" id="privacyDotState"></span>
+        <button class="switch" id="privacyDot" role="switch" aria-label="Camera and mic dot"></button>
+      </div>
+      <div class="row" id="privacyClosedRow">
+        <div class="text">
+          <div>Show it while the island is closed</div>
+          <div class="desc">A small notch drops down from the top edge while they are in use</div>
+        </div>
+        <span class="state" id="privacyClosedState"></span>
+        <button class="switch" id="privacyClosed" role="switch" aria-label="Show it while the island is closed"></button>
+      </div>
+    </div>
+
     <h2>Shelf</h2>
     <div class="card">
       <div class="row">
@@ -339,6 +359,9 @@
     }
     setSwitch('startup', p.startWithWindows);
     setSwitch('trayShown', p.trayShown);
+    setSwitch('privacyDot', v.privacyDot);
+    setSwitch('privacyClosed', v.privacyClosed);
+    $('privacyClosedRow').classList.toggle('disabled', !v.privacyDot);
     $('pinLabel').textContent = p.pinned ? 'Unpin' : 'Pin open';
     $('pin').classList.toggle('on', p.pinned);
     const n = p.shelfCount || 0;
@@ -415,6 +438,8 @@
   $('trayShown').addEventListener('click', () => {
     window.settings.action(state && state.trayShown ? 'tray-shown-off' : 'tray-shown-on');
   });
+  $('privacyDot').addEventListener('click', () => window.settings.set({ privacyDot: !(state && state.values.privacyDot) }));
+  $('privacyClosed').addEventListener('click', () => window.settings.set({ privacyClosed: !(state && state.values.privacyClosed) }));
   $('shelfClear').addEventListener('click', () => window.settings.action('shelf-clear'));
   $('claude').addEventListener('click', () => {
     window.settings.action(state && state.claude && state.claude.status !== 'off' ? 'claude-off' : 'claude-on');

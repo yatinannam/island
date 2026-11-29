@@ -11,6 +11,8 @@ const DEFAULTS = {
   closeDelay: 120,      // ms the cursor is away before closing
   claudeSound: true,    // chimes for Claude Code finished / needs-you peeks
   autoUpdate: true,     // check GitHub for new versions and install them when the PC is idle
+  privacyDot: true,     // green/orange dot on the island while an app uses the camera or mic
+  privacyClosed: false, // also show it in a small notch while the island is closed
   trayPromotedGuids: [],  // internal: tray icons (one per exe path) already moved out of the ^ overflow once
 };
 
@@ -27,6 +29,8 @@ function clean(raw) {
   if (typeof raw.glass === 'boolean') out.glass = raw.glass;
   if (typeof raw.claudeSound === 'boolean') out.claudeSound = raw.claudeSound;
   if (typeof raw.autoUpdate === 'boolean') out.autoUpdate = raw.autoUpdate;
+  if (typeof raw.privacyDot === 'boolean') out.privacyDot = raw.privacyDot;
+  if (typeof raw.privacyClosed === 'boolean') out.privacyClosed = raw.privacyClosed;
   if (Array.isArray(raw.trayPromotedGuids)) {
     out.trayPromotedGuids = raw.trayPromotedGuids.filter((g) => typeof g === 'string').slice(-10);
   }

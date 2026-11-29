@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('island', {
   onCapture: listen('capture'),
   onMedia: listen('media-state'),
   onArt: listen('media-art'),
+  onPrivacy: listen('privacy'), // { cam: [app names], mic: [app names], closed: show the closed notch }
   media: (cmd) => ipcRenderer.send('media-cmd', String(cmd)),
   // Song name / artist name clicked (main looks the artist up in its own state by index).
   openPlayer: () => ipcRenderer.send('open-player'),
