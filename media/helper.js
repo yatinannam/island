@@ -42,6 +42,13 @@ function build() {
   });
 }
 
+// App names from a privacy line: strings only, at most 20, each cut to 100
+// chars. Anything that is not an array counts as none.
+function appNames(list) {
+  if (!Array.isArray(list)) return [];
+  return list.filter((s) => typeof s === 'string' && s.length > 0).slice(0, 20).map((s) => s.slice(0, 100));
+}
+
 class MediaHelper extends EventEmitter {
   // exe: a prebuilt smtc.exe (the packaged app ships one); otherwise it is
   // compiled on first run into media/bin.
@@ -51,6 +58,8 @@ class MediaHelper extends EventEmitter {
     this.proc = null;
     this.state = { none: true };
     this.art = null;
+    // Apps using the camera / microphone right now (display names).
+    this.privacy = { cam: [], mic: [] };
     this.restarts = 0;
     this.stopped = false;
   }
@@ -94,6 +103,9 @@ class MediaHelper extends EventEmitter {
     } else if (msg.type === 'art') {
       this.art = msg.data ? { key: msg.key, url: `data:${msg.mime || 'image/jpeg'};base64,${msg.data}` } : { key: msg.key, url: null };
       this.emit('art', this.art);
+    } else if (msg.type === 'privacy') {
+      this.privacy = { cam: appNames(msg.cam), mic: appNames(msg.mic) };
+      this.emit('privacy', this.privacy);
     } else if (msg.type === 'error') {
       this.emit('error', new Error(msg.message));
     }
