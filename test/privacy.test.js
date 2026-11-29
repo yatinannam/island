@@ -1,27 +1,21 @@
-// smtc.exe camera / microphone watcher, against a scratch registry root
-// (ISLAND_PRIVACY_ROOT), never the real CapabilityAccessManager ConsentStore.
+// smtc.exe camera / microphone watcher. Real camera and mic use can't be made in
+// a test, so ISLAND_PRIVACY_FAKE feeds it process ids from a file ("cam <pid>",
+// "mic <pid>"); this covers naming, merging and when lines are sent. The real
+// sources (Media Foundation sensor activity, capture audio sessions) were checked
+// by hand with the Camera app and Google Meet.
 // Builds media/bin/smtc.exe with Windows' csc.exe when it is out of date.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
-const { spawn, execFileSync } = require('child_process');
-const crypto = require('crypto');
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const readline = require('readline');
 const { build, MediaHelper } = require('../media/helper');
 
-const ROOT = `Software\\island-test-privacy-${crypto.randomBytes(6).toString('hex')}`;
-const HK = `HKCU\\${ROOT}`;
-// An exe that surely runs (this test's own node.exe): unpackaged entries count only while their exe runs.
-const NODE = `${HK}\\webcam\\NonPackaged\\${process.execPath.replace(/\\/g, '#')}`;
-const GONE = `${HK}\\webcam\\NonPackaged\\C:#nowhere#island-test-not-running.exe`;
-const TEAMS = `${HK}\\microphone\\MSTeams_8wekyb3d8bbwe`;
-
-function reg(...args) {
-  execFileSync('reg.exe', args, { windowsHide: true, stdio: 'ignore' });
-}
-
-function qword(key, name, value) {
-  reg('add', key, '/v', name, '/t', 'REG_QWORD', '/d', String(value), '/f');
-}
+const FAKE = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'island-privacy-')), 'in-use.txt');
+const ME = process.pid; // a process that surely runs: this test's node.exe
+const GONE = 4294967000; // no such process
 
 let proc = null;
 const queue = []; // privacy lines not yet taken
@@ -42,12 +36,13 @@ function waitFor(match, ms = 5000) {
   });
 }
 
+const feed = (...lines) => fs.writeFileSync(FAKE, lines.join('\n'));
+
 before(async () => {
   const exe = await build();
-  reg('add', `${HK}\\webcam`, '/f');
-  reg('add', `${HK}\\microphone`, '/f');
+  feed();
   proc = spawn(exe, [], {
-    env: { ...process.env, ISLAND_PRIVACY_ROOT: ROOT },
+    env: { ...process.env, ISLAND_PRIVACY_FAKE: FAKE },
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
   });
@@ -68,7 +63,7 @@ after(async () => {
     await exited;
     clearTimeout(timer);
   }
-  try { reg('delete', HK, '/f'); } catch { /* never created */ }
+  fs.rmSync(path.dirname(FAKE), { recursive: true, force: true });
 });
 
 test('start: nothing in use', async () => {
@@ -76,39 +71,36 @@ test('start: nothing in use', async () => {
   assert.deepStrictEqual(m, { type: 'privacy', cam: [], mic: [] });
 });
 
-let nodeName;
+let myName;
 
-test('an unpackaged exe using the camera shows by its description', async () => {
-  qword(NODE, 'LastUsedTimeStop', 0);
-  qword(NODE, 'LastUsedTimeStart', 1);
+test('a process using the camera shows by its exe description', async () => {
+  feed(`cam ${ME}`);
   const m = await waitFor((x) => x.cam.length > 0);
   assert.strictEqual(m.cam.length, 1, JSON.stringify(m));
   assert.ok(/node/i.test(m.cam[0]), m.cam[0]);
   assert.deepStrictEqual(m.mic, []);
-  nodeName = m.cam[0];
+  myName = m.cam[0];
 });
 
-test('an unpackaged exe that is not running does not show (crashed while in use)', async () => {
-  qword(GONE, 'LastUsedTimeStop', 0);
-  qword(GONE, 'LastUsedTimeStart', 1);
-  await assert.rejects(waitFor(() => true, 1500));
+test('a process that is gone is left out', async () => {
+  feed(`cam ${ME}`, `cam ${GONE}`);
+  await assert.rejects(waitFor(() => true, 1200));
 });
 
-test('a packaged app using the microphone shows with split words', async () => {
-  qword(TEAMS, 'LastUsedTimeStop', 0);
-  qword(TEAMS, 'LastUsedTimeStart', 1);
+test('the same app twice is one name, and the mic is its own list', async () => {
+  feed(`cam ${ME}`, `cam ${ME}`, `mic ${ME}`);
   const m = await waitFor((x) => x.mic.length > 0);
-  assert.deepStrictEqual(m, { type: 'privacy', cam: [nodeName], mic: ['MS Teams'] });
+  assert.deepStrictEqual(m, { type: 'privacy', cam: [myName], mic: [myName] });
 });
 
-test('a stop time takes the camera entry out', async () => {
-  qword(NODE, 'LastUsedTimeStop', 5);
+test('stopping the camera takes it out', async () => {
+  feed(`mic ${ME}`);
   const m = await waitFor((x) => x.cam.length === 0);
-  assert.deepStrictEqual(m, { type: 'privacy', cam: [], mic: ['MS Teams'] });
+  assert.deepStrictEqual(m, { type: 'privacy', cam: [], mic: [myName] });
 });
 
 test('no line when nothing changed', async () => {
-  qword(NODE, 'LastUsedTimeStop', 6);
+  feed(`mic ${ME}`, 'garbage line', 'cam notapid');
   await assert.rejects(waitFor(() => true, 1000));
 });
 

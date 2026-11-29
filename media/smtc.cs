@@ -7,9 +7,9 @@
 //   {"type":"state", ...}   current session, or {"type":"state","none":true}
 //   {"type":"art", "key":..., "mime":..., "data":base64 | null}
 //   {"type":"privacy", "cam":[app names], "mic":[app names]}
-//                           apps using the camera / microphone right now (from
-//                           the CapabilityAccessManager ConsentStore); sent at
-//                           start and whenever the lists change
+//                           apps using the camera (Media Foundation sensor
+//                           activity) / microphone (capture audio sessions) right
+//                           now; sent at start and whenever the lists change
 //   {"type":"error", "message":...}
 // stdin: one command per line: toggle | next | prev | seek <ms>
 // Exits when stdin closes, so it never outlives the app.
@@ -21,7 +21,6 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
-using Microsoft.Win32;
 using Windows.Foundation;
 using Windows.Media.Control;
 using Windows.Storage.Streams;
@@ -287,111 +286,172 @@ static class Smtc {
     Schedule();
   }
 
+
   // ---- camera / microphone in use ---------------------------------------
   //
-  // Windows records camera and microphone use per app under
-  // HKCU\...\CapabilityAccessManager\ConsentStore\webcam and ...\microphone:
-  // one subkey per packaged app (MSTeams_8wekyb3d8bbwe), and under NonPackaged
-  // one per exe path with # for \ (C:#Program Files#...#chrome.exe). Each has
-  // the QWORDs LastUsedTimeStart and LastUsedTimeStop (FILETIME); an app uses
-  // the device right now while Stop is 0 and Start is set.
-  // The thread watches both keys with RegNotifyChangeKeyValue (async
-  // notifications belong to the thread that registered them, so it stays
-  // alive), rescans after each change and every 60 s, and writes a privacy
-  // line only when the lists change. ISLAND_PRIVACY_ROOT (a path under HKCU)
-  // replaces the ConsentStore path, so tests never touch the real one.
+  // Camera: Media Foundation's sensor activity monitor calls back whenever a
+  // process starts or stops streaming from a camera (no polling). Microphone:
+  // the audio sessions on the capture endpoints; Active = recording now. They
+  // are read every 2 s (about 3 ms), or right after a camera change.
+  // Windows' registry record of this (CapabilityAccessManager\ConsentStore,
+  // LastUsedTimeStart/Stop) stopped being updated with the November 2026
+  // updates (entries say PersistedInDatabase=1), so it is not used.
+  // ISLAND_PRIVACY_FAKE=<file> replaces both with a file of "cam <pid>" and
+  // "mic <pid>" lines, read every 300 ms (tests).
+
+  internal static void OnCameraReport(IMFSensorActivitiesReport report) { Privacy.OnCamera(report); }
 
   static class Privacy {
-    const string ConsentStore = "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore";
-    static readonly string[] Capabilities = { "webcam", "microphone" };
-    const int KEY_NOTIFY = 0x0010;
-    const int KEY_READ = 0x20019;
-    const int REG_NOTIFY_CHANGE_NAME = 0x1;
-    const int REG_NOTIFY_CHANGE_LAST_SET = 0x4;
-    const int ERROR_SUCCESS = 0;
-    const int ERROR_FILE_NOT_FOUND = 2;
-    static readonly IntPtr HKEY_CURRENT_USER = new IntPtr(unchecked((int)0x80000001));
+    const int MF_VERSION = 0x00020070;
+    const int PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    const int eCapture = 1;
+    const int DEVICE_STATE_ACTIVE = 1;
+    const int AudioSessionStateActive = 1;
+    const int CLSCTX_ALL = 23;
 
-    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
-    static extern int RegOpenKeyEx(IntPtr hKey, string subKey, int options, int samDesired, out IntPtr result);
-
-    [DllImport("advapi32.dll")]
-    static extern int RegNotifyChangeKeyValue(IntPtr hKey, bool watchSubtree, int notifyFilter, Microsoft.Win32.SafeHandles.SafeWaitHandle hEvent, bool asynchronous);
-
-    [DllImport("advapi32.dll")]
-    static extern int RegCloseKey(IntPtr hKey);
+    [DllImport("mfplat.dll")] static extern int MFStartup(int version, int flags);
+    [DllImport("mfsensorgroup.dll")] static extern int MFCreateSensorActivityMonitor(IMFSensorActivitiesReportCallback callback, out IMFSensorActivityMonitor monitor);
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int access, bool inherit, uint pid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "QueryFullProcessImageNameW")]
+    static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder name, ref int size);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
 
     static readonly HashSet<string> reported = new HashSet<string>();
+    static readonly AutoResetEvent changed = new AutoResetEvent(false);
+    static volatile uint[] camPids = new uint[0];
+    // Kept for the life of the process: the callback lives as long as the monitor.
+    static IMFSensorActivityMonitor monitor;
+    static CameraCallback callback;
+    static IMMDeviceEnumerator devices;
     static string last;
 
     public static void Run() {
       try {
-        string root = Root();
-        int n = Capabilities.Length;
-        var events = new ManualResetEvent[n];
-        var keys = new IntPtr[n];
-        var armed = new bool[n];
-        for (int i = 0; i < n; i++) events[i] = new ManualResetEvent(false);
+        string fake = Environment.GetEnvironmentVariable("ISLAND_PRIVACY_FAKE");
+        bool real = string.IsNullOrEmpty(fake);
+        if (real) StartCamera();
         while (true) {
-          // A notification fires once; re-arm only the keys that fired (or never
-          // armed), so a quiet key does not pile up registrations every 60 s.
-          for (int i = 0; i < n; i++) {
-            if (armed[i] && !events[i].WaitOne(0)) continue;
-            events[i].Reset();
-            try {
-              armed[i] = Arm(ref keys[i], root + "\\" + Capabilities[i], events[i]);
-            } catch (Exception e) {
-              armed[i] = false;
-              Report("privacy watch: " + e.Message);
-            }
-          }
-          try { Scan(root); } catch (Exception e) { Report("privacy scan: " + e.Message); }
-          WaitHandle.WaitAny(events, 60000);
-          Thread.Sleep(150); // an app writes several values per start or stop: one rescan
+          uint[] cam, mic;
+          if (real) { cam = camPids; mic = MicPids(); } else ReadFake(fake, out cam, out mic);
+          Send(cam, mic);
+          changed.WaitOne(real ? 2000 : 300);
         }
       } catch (Exception e) {
         Report("privacy: " + e.Message);
       }
     }
 
-    static string Root() {
-      string root = Environment.GetEnvironmentVariable("ISLAND_PRIVACY_ROOT");
-      if (root == null) return ConsentStore;
-      root = root.Trim().Trim('\\');
-      if (root.StartsWith("HKCU\\", StringComparison.OrdinalIgnoreCase)) root = root.Substring(5);
-      else if (root.StartsWith("HKEY_CURRENT_USER\\", StringComparison.OrdinalIgnoreCase)) root = root.Substring(18);
-      return root.Length > 0 ? root : ConsentStore;
-    }
-
-    // Opens the key when needed and arms a one-shot change notification on it
-    // (whole subtree: new subkeys and changed values). False when the key is
-    // missing or cannot be watched; the 60 s rescan tries again.
-    static bool Arm(ref IntPtr key, string path, ManualResetEvent ev) {
-      for (int attempt = 0; attempt < 2; attempt++) {
-        if (key == IntPtr.Zero) {
-          IntPtr h;
-          int rc = RegOpenKeyEx(HKEY_CURRENT_USER, path, 0, KEY_NOTIFY | KEY_READ, out h);
-          if (rc != ERROR_SUCCESS) {
-            if (rc != ERROR_FILE_NOT_FOUND) Report("RegOpenKeyEx " + path + ": error " + rc);
-            return false;
-          }
-          key = h;
-        }
-        int r = RegNotifyChangeKeyValue(key, true, REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET, ev.SafeWaitHandle, true);
-        if (r == ERROR_SUCCESS) return true;
-        // A deleted key (ERROR_KEY_DELETED) keeps a stale handle: reopen once.
-        RegCloseKey(key);
-        key = IntPtr.Zero;
-        if (attempt == 1) Report("RegNotifyChangeKeyValue " + path + ": error " + r);
+    static void StartCamera() {
+      try {
+        int hr = MFStartup(MF_VERSION, 0);
+        if (hr != 0) { Report("MFStartup: 0x" + hr.ToString("x8")); return; }
+        callback = new CameraCallback();
+        hr = MFCreateSensorActivityMonitor(callback, out monitor);
+        if (hr != 0) { Report("MFCreateSensorActivityMonitor: 0x" + hr.ToString("x8")); return; }
+        hr = monitor.Start();
+        if (hr != 0) Report("sensor activity monitor Start: 0x" + hr.ToString("x8"));
+      } catch (Exception e) {
+        Report("camera watch: " + e.Message); // e.g. a Windows without the sensor monitor: mic only
       }
-      return false;
     }
 
-    static void Scan(string root) {
+    // Called by Media Foundation on its own thread with every device's processes.
+    internal static void OnCamera(IMFSensorActivitiesReport report) {
+      var pids = new List<uint>();
+      uint n;
+      if (report.GetCount(out n) != 0) return;
+      for (uint i = 0; i < n; i++) {
+        IMFSensorActivityReport device;
+        if (report.GetActivityReport(i, out device) != 0 || device == null) continue;
+        try {
+          uint count;
+          if (device.GetProcessCount(out count) != 0) continue;
+          for (uint j = 0; j < count; j++) {
+            IMFSensorProcessActivity activity;
+            if (device.GetProcessActivity(j, out activity) != 0 || activity == null) continue;
+            try {
+              uint pid;
+              int streaming;
+              // Windows itself (explorer) appears too, but not streaming.
+              if (activity.GetStreamingState(out streaming) == 0 && streaming != 0 && activity.GetProcessId(out pid) == 0 && !pids.Contains(pid)) pids.Add(pid);
+            } finally {
+              Marshal.ReleaseComObject(activity);
+            }
+          }
+        } finally {
+          Marshal.ReleaseComObject(device);
+        }
+      }
+      camPids = pids.ToArray();
+      changed.Set();
+    }
+
+    static uint[] MicPids() {
+      var pids = new List<uint>();
+      try {
+        if (devices == null) devices = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+        IMMDeviceCollection list;
+        if (devices.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, out list) != 0) return pids.ToArray();
+        try {
+          uint n;
+          list.GetCount(out n);
+          for (uint i = 0; i < n; i++) {
+            IMMDevice device;
+            if (list.Item(i, out device) != 0 || device == null) continue;
+            object o = null;
+            IAudioSessionEnumerator sessions = null;
+            try {
+              Guid iid = typeof(IAudioSessionManager2).GUID;
+              if (device.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out o) != 0 || o == null) continue;
+              if (((IAudioSessionManager2)o).GetSessionEnumerator(out sessions) != 0 || sessions == null) continue;
+              int count;
+              sessions.GetCount(out count);
+              for (int k = 0; k < count; k++) {
+                IAudioSessionControl2 session;
+                if (sessions.GetSession(k, out session) != 0 || session == null) continue;
+                try {
+                  int state;
+                  uint pid;
+                  if (session.GetState(out state) == 0 && state == AudioSessionStateActive && session.GetProcessId(out pid) == 0 && pid != 0 && !pids.Contains(pid)) pids.Add(pid);
+                } finally {
+                  Marshal.ReleaseComObject(session);
+                }
+              }
+            } finally {
+              if (sessions != null) Marshal.ReleaseComObject(sessions);
+              if (o != null) Marshal.ReleaseComObject(o);
+              Marshal.ReleaseComObject(device);
+            }
+          }
+        } finally {
+          Marshal.ReleaseComObject(list);
+        }
+      } catch (Exception e) {
+        Report("mic watch: " + e.Message);
+      }
+      return pids.ToArray();
+    }
+
+    static void ReadFake(string file, out uint[] cam, out uint[] mic) {
+      var c = new List<uint>();
+      var m = new List<uint>();
+      try {
+        foreach (var line in File.ReadAllLines(file)) {
+          var parts = line.Trim().Split(' ');
+          uint pid;
+          if (parts.Length != 2 || !uint.TryParse(parts[1], out pid)) continue;
+          if (parts[0] == "cam") c.Add(pid); else if (parts[0] == "mic") m.Add(pid);
+        }
+      } catch (Exception) { }
+      cam = c.ToArray();
+      mic = m.ToArray();
+    }
+
+    static void Send(uint[] cam, uint[] mic) {
       var sb = new StringBuilder(128);
       sb.Append("{\"type\":\"privacy\"");
-      Strings(sb, "cam", InUse(root + "\\webcam"));
-      Strings(sb, "mic", InUse(root + "\\microphone"));
+      Strings(sb, "cam", Names(cam));
+      Strings(sb, "mic", Names(mic));
       sb.Append('}');
       string json = sb.ToString();
       if (json == last) return;
@@ -399,89 +459,39 @@ static class Smtc {
       Write(json);
     }
 
-    // Display names of the apps using this capability now, deduped and sorted.
-    static List<string> InUse(string path) {
+    // App names for process ids, deduped and sorted; ids of processes that are gone drop out.
+    static List<string> Names(uint[] pids) {
       var names = new List<string>();
-      using (var key = Registry.CurrentUser.OpenSubKey(path)) {
-        if (key == null) return names;
-        foreach (var sub in key.GetSubKeyNames()) {
-          if (sub.Equals("NonPackaged", StringComparison.OrdinalIgnoreCase)) {
-            using (var np = key.OpenSubKey(sub)) {
-              if (np == null) continue;
-              foreach (var exe in np.GetSubKeyNames()) {
-                if (Active(np, exe) && Running(exe)) Add(names, ExeName(exe));
-              }
-            }
-          } else if (Active(key, sub)) {
-            Add(names, PackageName(sub));
-          }
-        }
+      foreach (uint pid in pids) {
+        string name = Name(pid);
+        if (name != null && !names.Contains(name)) names.Add(name);
       }
       names.Sort(StringComparer.OrdinalIgnoreCase);
       return names;
     }
 
-    static void Add(List<string> names, string name) {
-      if (!names.Contains(name)) names.Add(name);
-    }
-
-    // In use: LastUsedTimeStop present and 0, LastUsedTimeStart > 0.
-    static bool Active(RegistryKey parent, string name) {
+    // The exe's description ("Google Chrome"), else its file name split into
+    // words ("WindowsCamera" -> "Windows Camera": Store apps' exes can't be read).
+    static string Name(uint pid) {
+      IntPtr p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+      if (p == IntPtr.Zero) return null;
+      string path = null;
       try {
-        using (var k = parent.OpenSubKey(name)) {
-          if (k == null) return false;
-          return Qword(k.GetValue("LastUsedTimeStart")) > 0 && Qword(k.GetValue("LastUsedTimeStop")) == 0;
-        }
-      } catch (Exception) {
-        return false;
+        var sb = new StringBuilder(1024);
+        int size = sb.Capacity;
+        if (QueryFullProcessImageName(p, 0, sb, ref size)) path = sb.ToString(0, size);
+      } finally {
+        CloseHandle(p);
       }
-    }
-
-    // An app that crashed while using the device can leave LastUsedTimeStop at 0
-    // for good: an unpackaged entry counts only while a process with that exe name
-    // runs (checked on each scan; the 60 s rescan clears a crashed one).
-    static bool Running(string sub) {
-      try {
-        string name = Path.GetFileNameWithoutExtension(sub.Replace('#', '\\'));
-        var procs = Process.GetProcessesByName(name);
-        bool any = procs.Length > 0;
-        foreach (var p in procs) p.Dispose();
-        return any;
-      } catch (Exception) {
-        return true; // can't tell: show the dot rather than hide real use
-      }
-    }
-
-    // -1 when missing or not a number.
-    static long Qword(object v) {
-      if (v is long) return (long)v;
-      if (v is int) return (int)v;
-      return -1;
-    }
-
-    // C:#Program Files#Google#Chrome#Application#chrome.exe -> "Google Chrome"
-    // (the exe's FileDescription), else the file name without extension.
-    static string ExeName(string sub) {
-      string path = sub.Replace('#', '\\');
+      if (path == null) return null;
       try {
         string desc = FileVersionInfo.GetVersionInfo(path).FileDescription;
         if (desc != null && desc.Trim().Length > 0) return desc.Trim();
       } catch (Exception) { }
-      try {
-        string name = Path.GetFileNameWithoutExtension(path);
-        if (!string.IsNullOrEmpty(name)) return name;
-      } catch (Exception) { }
-      return path;
+      return Words(Path.GetFileNameWithoutExtension(path));
     }
 
-    // Microsoft.WindowsCamera_8wekyb3d8bbwe -> "Windows Camera",
-    // MSTeams_8wekyb3d8bbwe -> "MS Teams".
-    static string PackageName(string sub) {
-      string name = sub;
-      int us = name.IndexOf('_');
-      if (us > 0) name = name.Substring(0, us);
-      int dot = name.LastIndexOf('.');
-      if (dot >= 0 && dot < name.Length - 1) name = name.Substring(dot + 1);
+    static string Words(string name) {
       var sb = new StringBuilder(name.Length + 4);
       for (int i = 0; i < name.Length; i++) {
         char c = name[i];
@@ -492,11 +502,10 @@ static class Smtc {
         }
         sb.Append(c);
       }
-      string words = sb.ToString().Trim();
-      return words.Length > 0 ? words : sub;
+      return sb.ToString().Trim();
     }
 
-    // Each distinct message once, so a broken key cannot flood the log.
+    // Each distinct message once, so a broken device cannot flood the log.
     static void Report(string message) {
       lock (reported) {
         if (reported.Count >= 50 || !reported.Add(message)) return;
@@ -504,4 +513,96 @@ static class Smtc {
       Error(message);
     }
   }
+}
+
+[ComVisible(true)]
+class CameraCallback : IMFSensorActivitiesReportCallback {
+  public int OnActivitiesReport(IMFSensorActivitiesReport report) {
+    try { Smtc.OnCameraReport(report); } catch (Exception) { }
+    return 0;
+  }
+}
+
+// Media Foundation sensor activity (mfidl.h, Windows SDK 10.0.26100)
+[ComImport, Guid("DE5072EE-DBE3-46DC-8A87-B6F631194751"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMFSensorActivitiesReportCallback {
+  [PreserveSig] int OnActivitiesReport(IMFSensorActivitiesReport report);
+}
+
+[ComImport, Guid("683F7A5E-4A19-43CD-B1A9-DBF4AB3F7777"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMFSensorActivitiesReport {
+  [PreserveSig] int GetCount(out uint count);
+  [PreserveSig] int GetActivityReport(uint index, out IMFSensorActivityReport report);
+  [PreserveSig] int GetActivityReportByDeviceName([MarshalAs(UnmanagedType.LPWStr)] string name, out IMFSensorActivityReport report);
+}
+
+[ComImport, Guid("3E8C4BE1-A8C2-4528-90DE-2851BDE5FEAD"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMFSensorActivityReport {
+  [PreserveSig] int GetFriendlyName([MarshalAs(UnmanagedType.LPWStr)] StringBuilder name, uint cch, out uint written);
+  [PreserveSig] int GetSymbolicLink([MarshalAs(UnmanagedType.LPWStr)] StringBuilder link, uint cch, out uint written);
+  [PreserveSig] int GetProcessCount(out uint count);
+  [PreserveSig] int GetProcessActivity(uint index, out IMFSensorProcessActivity activity);
+}
+
+[ComImport, Guid("39DC7F4A-B141-4719-813C-A7F46162A2B8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMFSensorProcessActivity {
+  [PreserveSig] int GetProcessId(out uint pid);
+  [PreserveSig] int GetStreamingState(out int streaming);
+  [PreserveSig] int GetStreamingMode(out int mode);
+  [PreserveSig] int GetReportTime(out long filetime);
+}
+
+[ComImport, Guid("D0CEF145-B3F4-4340-A2E5-7A5080CA05CB"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMFSensorActivityMonitor {
+  [PreserveSig] int Start();
+  [PreserveSig] int Stop();
+}
+
+// Core Audio (mmdeviceapi.h, audiopolicy.h): the methods up to the ones used
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+class MMDeviceEnumerator { }
+
+[ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDeviceEnumerator {
+  [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
+}
+
+[ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDeviceCollection {
+  [PreserveSig] int GetCount(out uint count);
+  [PreserveSig] int Item(uint index, out IMMDevice device);
+}
+
+[ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDevice {
+  [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object instance);
+}
+
+[ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionManager2 {
+  [PreserveSig] int GetAudioSessionControl(IntPtr sessionGuid, int flags, out IntPtr control);
+  [PreserveSig] int GetSimpleAudioVolume(IntPtr sessionGuid, int flags, out IntPtr volume);
+  [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator sessions);
+}
+
+[ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionEnumerator {
+  [PreserveSig] int GetCount(out int count);
+  [PreserveSig] int GetSession(int index, out IAudioSessionControl2 session);
+}
+
+[ComImport, Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionControl2 {
+  [PreserveSig] int GetState(out int state);
+  [PreserveSig] int GetDisplayName(out IntPtr name);
+  [PreserveSig] int SetDisplayName(IntPtr name, IntPtr context);
+  [PreserveSig] int GetIconPath(out IntPtr path);
+  [PreserveSig] int SetIconPath(IntPtr path, IntPtr context);
+  [PreserveSig] int GetGroupingParam(out Guid param);
+  [PreserveSig] int SetGroupingParam(ref Guid param, IntPtr context);
+  [PreserveSig] int RegisterAudioSessionNotification(IntPtr client);
+  [PreserveSig] int UnregisterAudioSessionNotification(IntPtr client);
+  [PreserveSig] int GetSessionIdentifier(out IntPtr id);
+  [PreserveSig] int GetSessionInstanceIdentifier(out IntPtr id);
+  [PreserveSig] int GetProcessId(out uint pid);
 }
