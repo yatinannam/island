@@ -190,19 +190,44 @@ static class IslandCtl {
   const int MaxAlways = 160;    // a longer "always" label: the island doesn't offer it
   const int MaxAlwaysItems = 10;
 
-  // What is asked, in the tool's own words: the command, the file, the URL.
-  // For any other tool its whole input as JSON: what the island shows must be
-  // all that gets approved, not one field of it.
+  // What is asked, in the tool's own words: the command, the URL, the search;
+  // for a file edit the file and the change ("- " old lines, "+ " new ones),
+  // for a write the file and its content. Any other tool: its whole input as
+  // JSON. What the island shows must be all that gets approved.
   static string What(string tool, string toolInput) {
     if (toolInput == null) return "";
+    if (tool == "Edit") {
+      var f = TopLevelStrings(toolInput, new HashSet<string> { "file_path", "old_string", "new_string" });
+      return Get(f, "file_path") + "\n" + Prefixed(Get(f, "old_string"), "- ") + "\n" + Prefixed(Get(f, "new_string"), "+ ")
+        + (TopLevelRaw(toolInput, "replace_all") == "true" ? "\n(every occurrence)" : "");
+    }
+    if (tool == "MultiEdit") {
+      var sb = new StringBuilder(Get(TopLevelStrings(toolInput, new HashSet<string> { "file_path" }), "file_path"));
+      var keys = new HashSet<string> { "old_string", "new_string" };
+      var edits = Items(TopLevelRaw(toolInput, "edits"), 51);
+      if (edits.Count > 50) return toolInput.Trim();
+      foreach (string edit in edits) {
+        var f = TopLevelStrings(edit, keys);
+        sb.Append('\n').Append(Prefixed(Get(f, "old_string"), "- ")).Append('\n').Append(Prefixed(Get(f, "new_string"), "+ "));
+        if (TopLevelRaw(edit, "replace_all") == "true") sb.Append("\n(every occurrence)");
+      }
+      return sb.ToString();
+    }
+    if (tool == "Write") {
+      var f = TopLevelStrings(toolInput, new HashSet<string> { "file_path", "content" });
+      return Get(f, "file_path") + "\n" + Get(f, "content");
+    }
     string key = null;
     if (tool == "Bash" || tool == "PowerShell") key = "command";
-    else if (tool == "Edit" || tool == "Write" || tool == "MultiEdit") key = "file_path";
-    else if (tool == "NotebookEdit") key = "notebook_path";
-    else if (tool == "WebFetch") key = "url";
+    else if (tool == "WebFetch") key = "url";       // its prompt only steers the summary of the page
     else if (tool == "WebSearch") key = "query";
     if (key == null) return toolInput.Trim();
     return Get(TopLevelStrings(toolInput, new HashSet<string> { key }), key);
+  }
+
+  // Every line of s with a prefix ("- " removed, "+ " added).
+  static string Prefixed(string s, string prefix) {
+    return prefix + s.Replace("\r\n", "\n").Replace("\n", "\n" + prefix);
   }
 
   // The label of the "always" answer: exactly what Claude's first permission
@@ -259,11 +284,12 @@ static class IslandCtl {
     }
   }
 
-  // Control characters, and the ones that reorder or hide text (bidi).
+  // Control characters, the ones that reorder text (bidi) and invisible ones
+  // (zero-width, soft hyphen, BOM).
   static bool Hidden(string s) {
     foreach (char c in s) {
-      if (c < 0x20 || (c >= 0x7f && c <= 0x9f) || c == '؜' || c == '‎' || c == '‏'
-        || (c >= '‪' && c <= '‮') || (c >= '⁦' && c <= '⁩')) return true;
+      if (c < 0x20 || (c >= 0x7f && c <= 0x9f) || c == '­' || c == '؜' || (c >= '​' && c <= '‏')
+        || (c >= '‪' && c <= '‮') || (c >= '⁠' && c <= '⁩') || c == '﻿') return true;
     }
     return false;
   }
@@ -272,9 +298,11 @@ static class IslandCtl {
   // suggestion: the raw first permission suggestion, returned as is for "always".
   static string Decision(string answer, string suggestion) {
     const string head = "{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{";
+    // "always" without a rule the island showed is no answer (never a plain allow
+    // under an "Always allowed" label): Claude asks in the terminal as before.
     if (answer == "always" && suggestion != null)
       return head + "\"behavior\":\"allow\",\"updatedPermissions\":[" + suggestion + "]}}}";
-    if (answer == "allow" || answer == "always") return head + "\"behavior\":\"allow\"}}}";
+    if (answer == "allow") return head + "\"behavior\":\"allow\"}}}";
     if (answer == "deny") return head + "\"behavior\":\"deny\",\"message\":\"Denied from the island.\"}}}";
     return null;
   }

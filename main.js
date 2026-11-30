@@ -970,7 +970,8 @@ ipcMain.on('peek-dismiss', (_e, id) => hub.dismiss(String(id), false));
 ipcMain.on('activity-jump', (_e, id) => hub.jump(String(id)));
 ipcMain.on('activity-dismiss', (_e, id) => hub.dismiss(String(id), true));
 // Allow / Always allow / Deny for a permission prompt (validated by the hub).
-ipcMain.on('activity-answer', (_e, id, answer) => hub.answer(String(id), String(answer)));
+// False when the hub refused it (answered in the terminal meanwhile).
+ipcMain.handle('activity-answer', (_e, id, answer) => hub.answer(String(id), String(answer)));
 // Review from a permission peek whose command doesn't fit: the page shows it whole.
 // Opened like a hover (the cursor is on the peek), so it closes when the cursor leaves.
 ipcMain.on('activity-review', () => {

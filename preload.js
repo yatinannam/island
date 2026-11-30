@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('island', {
   peekDismiss: (id) => ipcRenderer.send('peek-dismiss', String(id)),
   activityJump: (id) => ipcRenderer.send('activity-jump', String(id)),
   activityDismiss: (id) => ipcRenderer.send('activity-dismiss', String(id)),
-  activityAnswer: (id, answer) => ipcRenderer.send('activity-answer', String(id), String(answer)), // allow | always | deny
+  // allow | always | deny; resolves false when it didn't count (answered in the terminal meanwhile)
+  activityAnswer: (id, answer) => ipcRenderer.invoke('activity-answer', String(id), String(answer)),
   activityReview: () => ipcRenderer.send('activity-review'), // open the island on the Claude Code page
 });

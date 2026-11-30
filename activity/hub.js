@@ -56,6 +56,12 @@ const MAX_ACT = 2000;   // what is asked; longer is cut and not allowed from the
 const MAX_ALWAYS = 160; // the "always" label; a longer one is dropped, never shortened
 // After these, Claude is past whatever it asked in that session or agent.
 const MOVED_ON = new Set(['PostToolUse', 'PostToolUseFailure', 'PermissionDenied', 'UserPromptSubmit', 'Stop', 'StopFailure', 'SessionEnd']);
+// Of those, a tool's own end only settles a question about that tool: a read-only
+// tool running in parallel ends while the prompt still waits.
+const TOOL_ENDS = new Set(['PostToolUse', 'PostToolUseFailure', 'PermissionDenied']);
+// Claude's permission_prompt notification brings the peek after a few seconds
+// idle in the prompt; without it by then, the question peeks by itself.
+const ASK_PEEK_MS = 8000;
 // Notification types that mean "Claude is blocked on you". Not idle_prompt
 // (Claude finished a while ago and you haven't typed): that session is just
 // finished, and Yatin found an amber "waiting for you" on it confusing.
@@ -122,7 +128,10 @@ class Hub extends EventEmitter {
         while ((i = buf.indexOf('\n')) >= 0) {
           const line = buf.slice(0, i);
           buf = buf.slice(i + 1);
-          this.onLine(line, sock);
+          // An `islandctl ask` line that didn't become a question (flood, bad
+          // session id, too many waiting): close it, so the hook gives up at
+          // once instead of holding Claude's prompt for 600 s.
+          if (!this.onLine(line, sock) && line.includes('"ask":"')) sock.destroy();
         }
       });
       sock.on('error', () => {});
@@ -140,7 +149,7 @@ class Hub extends EventEmitter {
     this.server = null;
     this.queue = [];
     if (this.current) this.hide(false);
-    for (const q of this.questions.values()) q.sock.destroy(); // Claude keeps asking in the terminal
+    for (const q of this.questions.values()) { clearTimeout(q.peekTimer); q.sock.destroy(); } // Claude keeps asking in the terminal
     this.questions.clear();
     this.usage = null;
     if (this.sessions.size) {
@@ -154,6 +163,7 @@ class Hub extends EventEmitter {
   }
 
   // sock: the connection the line came on (kept open by `islandctl ask`).
+  // True when the line became a question waiting for an answer.
   onLine(line, sock) {
     if (!this.server) return;
     const now = Date.now();
@@ -186,14 +196,15 @@ class Hub extends EventEmitter {
     this.onEvent(e);
     // A permission prompt `islandctl ask` holds open for an answer from the island.
     if (m.event === 'PermissionRequest' && sock && typeof m.ask === 'string' && ASK_ID.test(m.ask) && !this.questions.has(m.ask)) {
-      this.addQuestion(m, e, sock);
+      return this.addQuestion(m, e, sock);
     }
+    return false;
   }
 
   // ---- permission questions ----------------------------------------------------
 
   addQuestion(m, e, sock) {
-    if (this.questions.size >= MAX_QUESTIONS) { sock.destroy(); return; }
+    if (this.questions.size >= MAX_QUESTIONS) { sock.destroy(); return false; }
     const act = str(m.act, MAX_ACT + 1);
     const q = {
       id: m.ask, sock, session: e.session, agentId: e.agentId, agent: e.agent, tool: e.tool,
@@ -204,12 +215,32 @@ class Hub extends EventEmitter {
       at: e.t,
     };
     this.questions.set(q.id, q);
+    q.peekTimer = setTimeout(() => this.askPeek(q.id), ASK_PEEK_MS);
+    if (q.peekTimer.unref) q.peekTimer.unref();
     // Answered in the terminal (Claude stops the hook) or given up: the question goes.
     sock.once('close', () => {
       if (this.questions.get(q.id) !== q) return;
-      this.questions.delete(q.id);
+      this.forget(q);
       this.emitSessions();
     });
+    this.emitSessions();
+    return true;
+  }
+
+  forget(q) {
+    this.questions.delete(q.id);
+    clearTimeout(q.peekTimer);
+  }
+
+  // No permission_prompt notification yet: the session needs you all the same.
+  askPeek(id) {
+    const q = this.questions.get(id);
+    const s = q && this.sessions.get(q.session);
+    if (!s || s.state === 'needs') return;
+    const a = q.agentId ? s.agents.get(q.agentId) : null;
+    if (a) a.askTool = q.tool;
+    else s.askTool = q.tool;
+    this.markNeeds(s, 'permission', { t: Date.now(), message: '' }, a || null);
     this.emitSessions();
   }
 
@@ -219,19 +250,22 @@ class Hub extends EventEmitter {
     if (!q || !ANSWERS.has(answer)) return false;
     // Too long for the island to show: it may only deny (islandctl enforces it too).
     if (q.cut && answer !== 'deny') return false;
-    this.questions.delete(id);
+    // "Always" only with the rule the island showed.
+    if (answer === 'always' && !q.always) return false;
+    this.forget(q);
     try { q.sock.end(JSON.stringify({ id, answer }) + '\n'); } catch { /* closed meanwhile */ }
     this.log('activity: answered', answer, 'for', this.label(this.sessions.get(q.session) || { project: '?', num: 1 }));
     this.emitSessions();
     return true;
   }
 
-  // Claude moved on in that session or agent: whatever it asked was answered elsewhere.
-  dropQuestions(session, agentId) {
+  // Claude moved on in that session or agent: whatever it asked was answered
+  // elsewhere. tool: only questions about that tool (a tool's own end).
+  dropQuestions(session, agentId, tool) {
     let changed = false;
     for (const q of this.questions.values()) {
-      if (q.session !== session || q.agentId !== agentId) continue;
-      this.questions.delete(q.id);
+      if (q.session !== session || q.agentId !== agentId || (tool && q.tool !== tool)) continue;
+      this.forget(q);
       q.sock.destroy();
       changed = true;
     }
@@ -302,7 +336,7 @@ class Hub extends EventEmitter {
     if (e.pid) s.pid = e.pid;
     if (e.hwnd) s.hwnd = e.hwnd;
     // (A subagent reporting back is not Claude moving on from a question.)
-    if (MOVED_ON.has(e.event) && !e.notif) this.dropQuestions(s.id, e.agentId);
+    if (MOVED_ON.has(e.event) && !e.notif) this.dropQuestions(s.id, e.agentId, TOOL_ENDS.has(e.event) ? e.tool : '');
     if (e.agentId) this.onAgentEvent(s, e);
     else this.onMainEvent(s, e);
     this.log('activity', e.event, e.agentId ? `agent ${e.agent || e.agentId}` : '', e.ntype || e.tool || '',

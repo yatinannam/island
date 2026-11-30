@@ -186,13 +186,13 @@ test('ask: always passes the first suggestion back as updatedPermissions', async
   assert.deepStrictEqual(o.decision, { behavior: 'allow', updatedPermissions: [npmRule] });
 });
 
-test('ask: always without a suggestion answers allow', async () => {
-  assert.strictEqual((await ask(permission('Bash', { command: 'ls' }), () => 'always')).out, ALLOW);
+test('ask: always without a suggestion is no answer', async () => {
+  assert.strictEqual((await ask(permission('Bash', { command: 'ls' }), () => 'always')).out, '');
 });
 
-test('ask: always with a suggestion the island does not offer answers allow', async () => {
+test('ask: always with a suggestion the island does not offer is no answer', async () => {
   const suggestions = [{ type: 'removeRules', rules: [{ toolName: 'Bash' }], behavior: 'deny', destination: 'session' }];
-  assert.strictEqual((await ask(permission('Bash', { command: 'ls' }, suggestions), () => 'always')).out, ALLOW);
+  assert.strictEqual((await ask(permission('Bash', { command: 'ls' }, suggestions), () => 'always')).out, '');
 });
 
 test('ask: deny', async () => {
@@ -289,11 +289,15 @@ test('ask: act keeps line breaks; longer than 2000 characters is cut', async () 
   assert.strictEqual((await ask(permission('PowerShell', { command: 'Get-Item .' }))).m.act, 'Get-Item .');
 });
 
-test('ask: act for Edit, Write, NotebookEdit, WebFetch and WebSearch', async () => {
+test('ask: act for Edit, MultiEdit, Write, NotebookEdit, WebFetch and WebSearch', async () => {
   const act = async (tool, input) => (await ask(permission(tool, input))).m.act;
-  assert.strictEqual(await act('Edit', { file_path: 'C:\\work\\a.js', old_string: 'a', new_string: 'b' }), 'C:\\work\\a.js');
-  assert.strictEqual(await act('Write', { file_path: 'C:\\work\\b.md', content: 'hi' }), 'C:\\work\\b.md');
-  assert.strictEqual(await act('NotebookEdit', { notebook_path: 'C:\\n.ipynb', new_source: 'x' }), 'C:\\n.ipynb');
+  // An edit shows the file and the whole change, a write the file and its content
+  assert.strictEqual(await act('Edit', { file_path: 'C:\\work\\a.js', old_string: 'a\r\nb', new_string: 'c' }), 'C:\\work\\a.js\n- a\n- b\n+ c');
+  assert.strictEqual(await act('Edit', { file_path: 'C:\\a.js', old_string: 'x', new_string: 'y', replace_all: true }), 'C:\\a.js\n- x\n+ y\n(every occurrence)');
+  assert.strictEqual(await act('MultiEdit', { file_path: 'C:\\a.js', edits: [{ old_string: 'x', new_string: 'y' }, { old_string: 'p', new_string: 'q', replace_all: true }] }),
+    'C:\\a.js\n- x\n+ y\n- p\n+ q\n(every occurrence)');
+  assert.strictEqual(await act('Write', { file_path: 'C:\\work\\b.md', content: 'hi\nthere' }), 'C:\\work\\b.md\nhi\nthere');
+  assert.deepStrictEqual(JSON.parse(await act('NotebookEdit', { notebook_path: 'C:\\n.ipynb', new_source: 'x' })), { notebook_path: 'C:\\n.ipynb', new_source: 'x' });
   assert.strictEqual(await act('WebFetch', { prompt: 'summary', url: 'https://example.com/a?b=1' }), 'https://example.com/a?b=1');
   assert.strictEqual(await act('WebSearch', { query: 'electron pipes' }), 'electron pipes');
 });
@@ -337,9 +341,9 @@ test('ask: a cut command is never allowed, only denied', async () => {
   assert.match((await ask(long, () => 'deny')).out, /"behavior":"deny"/);
 });
 
-test('ask: always with a label the island does not offer answers allow without rules', async () => {
+test('ask: always with a label the island does not offer is no answer', async () => {
   const suggestions = [{ type: 'setMode', mode: 'bypassPermissions', destination: 'session' }];
-  assert.strictEqual((await ask(permission('Bash', { command: 'ls' }, suggestions), () => 'always')).out, ALLOW);
+  assert.strictEqual((await ask(permission('Bash', { command: 'ls' }, suggestions), () => 'always')).out, '');
 });
 
 const statusInput = Buffer.from(JSON.stringify({

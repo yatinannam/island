@@ -34,10 +34,11 @@
   const verbs = (tool) => VERBS[tool] || [`asks to use ${tool || 'a tool'}`, tool || ''];
   const asker = (q) => q.label + (q.agentId ? ` › ${q.agent || 'agent'}` : '');
 
-  // What is asked, with nothing hidden: control and bidi characters (which can
-  // hide or reorder text) show as �. In one line (the peek) a line break shows
-  // as ⏎, so two commands never read as one; on the page the lines break.
-  const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f؜‎‏‪-‮⁦-⁩]/g;
+  // What is asked, with nothing hidden: control, bidi (reordering) and
+  // invisible characters (zero-width, soft hyphen, BOM) show as �. In one line
+  // (the peek) a line break shows as ⏎, so two commands never read as one; on
+  // the page the lines break.
+  const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f­؜​-‏‪-‮⁠-⁩﻿]/g;
   const plain = (s) => String(s).replace(/\r\n?/g, '\n').replace(/\t/g, '    ').replace(HIDDEN, '�');
   function fillCmd(node, q, oneLine) {
     node.replaceChildren(el('span', 'verb', verbs(q.tool)[1]));
@@ -204,7 +205,13 @@
   }
 
   function answerFromPeek(q, a) {
-    window.island.activityAnswer(q.id, a);
+    window.island.activityAnswer(q.id, a).then((ok) => {
+      if (ok || !result) return;
+      // Answered in the terminal a moment before: say so, not "Allowed"
+      $('pillIcon').innerHTML = ICONS.dim;
+      $('pillStatus').textContent = 'Already answered';
+      $('pillDetail').textContent = '';
+    });
     answeredInPeek++;
     activity.questions = activity.questions.filter((x) => x.id !== q.id); // main confirms a moment later
     $('pillIcon').innerHTML = a === 'deny' ? ICONS.err : ICONS.ok;

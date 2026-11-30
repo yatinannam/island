@@ -361,3 +361,34 @@ test('usage keeps valid windows and drops them after they reset', () => {
   hub.onLine(JSON.stringify({ v: 1, src: 'claude', event: 'Usage', session: 's1', five: { p: 'x', r: inS(90) }, week: { p: 500, r: inS(10) }, t: now }));
   assert.strictEqual(hub.usageInfo(now), null, 'bad values are dropped');
 });
+
+test('review fixes: own-tool drops, always needs its rule, onLine says if it held the question', () => {
+  const { hub } = makeHub();
+  hub.server = {};
+  assert.strictEqual(hub.onLine(askLine({ ask: 'dddddddddddddddd', always: '' }), fakeSock()), true);
+  assert.ok(!hub.onLine(askLine({ ask: 'eeeeeeeeeeeeeeee', session: 'bad session id!' }), fakeSock()), 'not a question: the server closes it');
+  // A read-only tool ending in parallel doesn't settle a Bash prompt
+  hub.onLine(JSON.stringify({ v: 1, src: 'claude', event: 'PostToolUse', session: 's1', tool: 'Read', t: Date.now() }));
+  assert.strictEqual(hub.questionList().length, 1);
+  // "Always" without a rule the island showed is refused
+  assert.strictEqual(hub.answer('dddddddddddddddd', 'always'), false);
+  assert.strictEqual(hub.questionList().length, 1);
+  hub.onLine(JSON.stringify({ v: 1, src: 'claude', event: 'PostToolUse', session: 's1', tool: 'Bash', t: Date.now() }));
+  assert.strictEqual(hub.questionList().length, 0);
+});
+
+test('a question without Claude\'s notification makes the session need you by itself', () => {
+  const { hub, adds } = makeHub();
+  hub.server = {};
+  hub.onLine(askLine({ ask: 'ffffffffffffffff' }), fakeSock());
+  assert.notStrictEqual(hub.sessions.get('s1').state, 'needs');
+  hub.askPeek('ffffffffffffffff');
+  const s = hub.sessions.get('s1');
+  assert.strictEqual(s.state, 'needs');
+  assert.strictEqual(s.tool, 'Bash');
+  assert.deepStrictEqual(adds.at(-1), ['s1', 'needs']);
+  // Already needs you (the notification came): nothing more
+  const n = adds.length;
+  hub.askPeek('ffffffffffffffff');
+  assert.strictEqual(adds.length, n);
+});
