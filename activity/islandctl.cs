@@ -157,9 +157,10 @@ static class IslandCtl {
     // into one line, which could make two commands read as one). Longer than
     // MaxAct is marked cut, and the island then offers no Allow for it.
     string what = What(Get(f, "tool_name"), toolInput);
+    bool cut = what.Length > MaxAct;
     extra.Append(",\"act\":");
     JsonString(extra, what, MaxAct);
-    if (what.Length > MaxAct) extra.Append(",\"cut\":1");
+    if (cut) extra.Append(",\"cut\":1");
     extra.Append(",\"desc\":");
     JsonString(extra, OneLine(toolInput == null ? "" : Get(TopLevelStrings(toolInput, new HashSet<string> { "description" }), "description")), 200);
     extra.Append(",\"always\":");
@@ -176,7 +177,9 @@ static class IslandCtl {
       byte[] data = Encoding.UTF8.GetBytes(line + "\n");
       uint written;
       if (!WriteFile(h, data, (uint)data.Length, out written, IntPtr.Zero)) return;
-      string decision = Decision(AwaitAnswer(h, id), always.Length > 0 ? suggestion : null);
+      string answer = AwaitAnswer(h, id);
+      if (cut && answer != "deny") answer = null; // the island never showed all of it: only deny counts
+      string decision = Decision(answer, always.Length > 0 ? suggestion : null);
       if (decision != null) Print(decision);
     } finally {
       CloseHandle(h);

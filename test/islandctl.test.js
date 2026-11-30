@@ -330,6 +330,13 @@ test('ask: the always label', async () => {
   assert.strictEqual(await label([{ type: 'addDirectories', directories: ['C:\\a\nD:\\b'], destination: 'session' }]), '');
 });
 
+test('ask: a cut command is never allowed, only denied', async () => {
+  const long = permission('Bash', { command: 'x'.repeat(2001) }, [npmRule]);
+  assert.strictEqual((await ask(long, () => 'allow')).out, '');
+  assert.strictEqual((await ask(long, () => 'always')).out, '');
+  assert.match((await ask(long, () => 'deny')).out, /"behavior":"deny"/);
+});
+
 test('ask: always with a label the island does not offer answers allow without rules', async () => {
   const suggestions = [{ type: 'setMode', mode: 'bypassPermissions', destination: 'session' }];
   assert.strictEqual((await ask(permission('Bash', { command: 'ls' }, suggestions), () => 'always')).out, ALLOW);

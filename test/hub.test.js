@@ -336,6 +336,10 @@ test('a cut command is marked; a too long always label is dropped, not shortened
   assert.strictEqual(b.always, '');
   assert.strictEqual(c.cut, false);
   assert.strictEqual(c.act, 'echo a\nrm b');
+  // A cut one can only be denied
+  assert.strictEqual(hub.answer('aaaaaaaaaaaaaaaa', 'allow'), false);
+  assert.strictEqual(hub.answer('aaaaaaaaaaaaaaaa', 'always'), false);
+  assert.strictEqual(hub.answer('aaaaaaaaaaaaaaaa', 'deny'), true);
 });
 
 test('ask lines without a valid id or socket are only events', () => {

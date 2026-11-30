@@ -217,6 +217,8 @@ class Hub extends EventEmitter {
   answer(id, answer) {
     const q = this.questions.get(id);
     if (!q || !ANSWERS.has(answer)) return false;
+    // Too long for the island to show: it may only deny (islandctl enforces it too).
+    if (q.cut && answer !== 'deny') return false;
     this.questions.delete(id);
     try { q.sock.end(JSON.stringify({ id, answer }) + '\n'); } catch { /* closed meanwhile */ }
     this.log('activity: answered', answer, 'for', this.label(this.sessions.get(q.session) || { project: '?', num: 1 }));

@@ -188,8 +188,14 @@
     top.append(term);
     const cmd = $('askCmd');
     fillCmd(cmd, q, true);
-    // Allow only what the peek shows whole (the box is laid out even while hidden)
-    const mode = !q.cut && cmd.scrollWidth <= cmd.clientWidth ? 'full' : 'review';
+    // Allow only what the peek shows whole (the box is laid out even while hidden).
+    // The text's own fractional width (scrollWidth rounds) must leave a few px spare.
+    const range = document.createRange();
+    range.selectNodeContents(cmd);
+    const cs = getComputedStyle(cmd);
+    const room = cmd.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const fits = range.getBoundingClientRect().width <= room - 4 && cmd.scrollWidth <= cmd.clientWidth;
+    const mode = !q.cut && fits ? 'full' : 'review';
     $('askbox').querySelector('.ask-btns').replaceWith(askButtons(q, mode, (a) => answerFromPeek(q, a), () => {
       openQ = q.id;
       renderActivity();
