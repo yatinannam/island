@@ -45,7 +45,8 @@ Windows 11 app that gives a Mac-style top "island": a glass notch-shaped island 
 - **Artwork slide and camera/mic dot (0.7.0, spec `docs/superpowers/specs/2026-11-30-artwork-slide-and-camera-mic-dot-design.md`, demo https://claude.ai/artifact/LKPjJEr6ddKTDCsqNeLguf).**
   - **Slide:** on a song change while open, the artwork and names slide (the demo's "Slide" style; Yatin didn't pick another). They come from the left after the island's Previous button, otherwise from the right.
   - **Dot:** the placement came from three reviewer subagents (Apple HIG, Fluent, accessibility); Yatin accepted it ("go ahead with the reviewer's pick").
-    - One 6 px flat dot top right, right edge over the equalizer. Green = camera; orange rounded square = mic only, for color blindness.
+    - One 6 px flat dot top right, centered over the equalizer, center 10 px down. It first sat on the page dots' line (7.5 px); Yatin found that "too top" after using it. Green = camera; orange rounded square = mic only, for color blindness.
+    - **The closed notch didn't draw on its own** (only the dot showed until the next hover): the frame loop treated the closed island, which starts at height 0, as invisible and stopped. `body.privacy-notch` now counts as visible, as `body.peek` already did.
     - Bottom corners and "beside the page dots" were rejected: they read as a button, or as a 4th page dot / Claude's orange badge. Yatin's first top-right try looked weird because of two glowing 7 px dots.
   - **Settings:** *Camera and mic dot* is on by default. *Show it while the island is closed* (a 64x18 notch) was Yatin's ask, off by default.
   - **Detection (0.7.1):** `smtc.exe` gets the camera from Media Foundation's sensor activity monitor (a callback, `GetStreamingState`) and the mic from Core Audio capture sessions (Active, read every 2 s, ~3 ms). No new process.

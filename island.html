@@ -156,13 +156,13 @@
     font-size: 12.5px; color: var(--label-2); margin-top: 1px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  /* Camera / mic in use: one 6 px dot in the top strip, right edge over the
-     equalizer's, centered on the page dots' line; same place on every page.
-     Green = camera (usually with the mic), orange rounded square = mic only, so
-     the two differ without color. Hover (20x15 area) lists the apps. */
+  /* Camera / mic in use: one 6 px dot in the top strip, centered over the
+     equalizer (Yatin: the page dots' line was "too top"); same place on every
+     page. Green = camera (usually with the mic), orange rounded square = mic
+     only, so the two differ without color. Hover (20x14 area) lists the apps. */
   .privacy {
-    position: absolute; top: 0; right: 17px; z-index: 3; width: 20px; height: 15px;
-    padding-right: 7px; box-sizing: border-box; display: none; align-items: center; justify-content: flex-end;
+    position: absolute; top: 3px; right: 24px; z-index: 3; width: 20px; height: 14px;
+    box-sizing: border-box; display: none; align-items: center; justify-content: center;
   }
   .privacy.on { display: flex; }
   .pdot {
@@ -767,7 +767,9 @@
     } else {
       still++;
     }
-    const visible = body.classList.contains('open') || body.classList.contains('peek') || r.height >= 0.5;
+    // A peek or the camera/mic notch grows from height 0: its first frame must not stop the loop.
+    const visible = body.classList.contains('open') || body.classList.contains('peek')
+      || body.classList.contains('privacy-notch') || r.height >= 0.5;
     if (visible && still < 6) {
       requestAnimationFrame(frame);
     } else if (visible) {
