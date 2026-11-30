@@ -120,12 +120,12 @@ The only network traffic is the update check: every 6 hours the app asks GitHub 
 
 ## How it works
 
-The app is built on Electron. A main process polls the cursor and opens the island; a single transparent, click-through window draws it on a canvas, including its own glass, since Windows cannot blur behind a non-rectangular window. Two small C# helpers, compiled with the C# compiler that ships with Windows, do what Electron can't: one reads Windows' media sessions; the other receives Claude Code's hooks and brings a window to the front (a session's terminal, or the music player when you click the song name). Artist links come from a list built from MusicBrainz data that ships with the app.
+The app is built on Electron. A main process polls the cursor and opens the island; a single transparent, click-through window draws it on a canvas, including its own glass, since Windows cannot blur behind a non-rectangular window. Two small C# helpers, compiled with the C# compiler that ships with Windows, do what Electron can't: one reads Windows' media sessions and which apps are using the camera and microphone; the other receives Claude Code's hooks and brings a window to the front (a session's terminal, or the music player when you click the song name). Artist links come from a list built from MusicBrainz data that ships with the app.
 
 ```mermaid
 flowchart LR
   main["Main process<br/>cursor, windows, tray, stores"] <-- IPC --> island["Island window<br/>canvas glass and pages"]
-  smtc["smtc.exe<br/>media sessions"] <-- "JSON lines" --> main
+  smtc["smtc.exe<br/>media sessions, camera and mic use"] <-- "JSON lines" --> main
   ctl["islandctl.exe<br/>Claude Code hooks, window focus"] -- "named pipe" --> main
 ```
 

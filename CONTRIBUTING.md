@@ -31,7 +31,7 @@ Artist names open Spotify's search until `media/artists.tsv` exists. `bun run ar
 
 There is no automated UI test suite yet; changes are verified on a real Windows desktop.
 
-- `bun run test` runs the unit tests (islandctl, Claude Code rules and hooks, the artist list and its build rules), and `node --check` every JS file you touched.
+- `bun run test` runs the unit tests (islandctl, Claude Code rules and hooks, the artist list and its build rules, the camera/mic watcher with a fake input, settings), and `node --check` every JS file you touched.
 - `ISLAND_DEBUG=1` logs open/close (with cursor coordinates), presses on the island, media state and shelf events to stdout.
 - `ISLAND_SHOT=out.png bun run dev` saves a capture of the island page 1.8 s after opening. In glass mode the island is excluded from normal screenshots, so composite this capture over a screenshot of the region behind it to see the real result.
 - `ISLAND_CSS="..."` injects CSS into the island page, e.g. to force a state for a screenshot.

@@ -34,7 +34,7 @@ flowchart LR
     pages["Pages: Music | Shelf | Claude Code"]
   end
   settingsR["settings.html (renderer)"]
-  smtc["smtc.exe (C#)<br/>Windows media sessions"]
+  smtc["smtc.exe (C#)<br/>Windows media sessions,<br/>camera and mic use"]
   ctl["islandctl.exe (C#)<br/>Claude Code hooks, window focus"]
 
   tick --> win
@@ -53,7 +53,7 @@ flowchart LR
 | **Main** (`main.js`) | Polls the cursor, opens and closes the island, switches click-through, and owns the tray, settings, shelf store, media helper, artist lookup, activity hub and updater. |
 | **Island window** (`island.html`, `preload.js`) | Frameless, transparent, always on top, `focusable: false`, `backgroundThrottling: true`, `setContentProtection(true)` in glass mode. Draws the notch on a canvas and hosts the pages. |
 | **Settings flyout** (`settings.html`, `settings-preload.js`) | A 360 px frameless window with `backgroundMaterial: 'acrylic'`, placed like Windows' own tray flyouts. Hides when it loses focus. |
-| **`smtc.exe`** (`media/smtc.cs`) | Child process that bridges the WinRT media APIs. Exits when its stdin closes. |
+| **`smtc.exe`** (`media/smtc.cs`) | Child process that bridges the WinRT media APIs and reports which apps use the camera and microphone. Exits when its stdin closes. |
 | **`islandctl.exe`** (`activity/islandctl.cs`) | Run by Claude Code hooks. Main also runs it briefly to read the foreground window and the Do Not Disturb state, to bring a terminal to the front, and to bring the music player forward when the song name is clicked (`activate`). |
 
 All renderers use Electron's defaults: `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`. Each preload exposes a small `contextBridge` API (`window.island`, `window.settings`). No remote content is loaded.
@@ -284,7 +284,7 @@ shelf.js                  shelf store
 updater.js                updates from GitHub Releases (check, verified download, silent install)
 icon.js                   tray and app icon renderer
 tray-visibility.js        keeps the tray icon on the taskbar
-media/smtc.cs             WinRT media bridge (C# 5)
+media/smtc.cs             WinRT media bridge and camera/mic watcher (C# 5)
 media/helper.js           compiles, starts and reads smtc.exe
 media/artists.js          artist name -> Spotify ID lookup in artists.tsv
 scripts/                  build-helper.js, make-icon.js, build-artists.js, readme-images.js
