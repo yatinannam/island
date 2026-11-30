@@ -42,4 +42,5 @@ contextBridge.exposeInMainWorld('island', {
   activityJump: (id) => ipcRenderer.send('activity-jump', String(id)),
   activityDismiss: (id) => ipcRenderer.send('activity-dismiss', String(id)),
   activityAnswer: (id, answer) => ipcRenderer.send('activity-answer', String(id), String(answer)), // allow | always | deny
+  activityReview: () => ipcRenderer.send('activity-review'), // open the island on the Claude Code page
 });

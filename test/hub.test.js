@@ -323,6 +323,21 @@ test('Claude moving on drops that session or agent\'s questions only', () => {
   assert.deepStrictEqual(hub.questionList().map((q) => q.id), ['cccccccccccccccc']);
 });
 
+test('a cut command is marked; a too long always label is dropped, not shortened', () => {
+  const { hub } = makeHub();
+  hub.server = {};
+  hub.onLine(askLine({ ask: 'aaaaaaaaaaaaaaaa', act: 'x'.repeat(2000), cut: 1 }), fakeSock());
+  hub.onLine(askLine({ ask: 'bbbbbbbbbbbbbbbb', act: 'y'.repeat(2500), always: 'z'.repeat(161) }), fakeSock());
+  hub.onLine(askLine({ ask: 'cccccccccccccccc', act: 'echo a\nrm b' }), fakeSock());
+  const [a, b, c] = hub.questionList();
+  assert.strictEqual(a.cut, true);
+  assert.strictEqual(b.cut, true);
+  assert.strictEqual(b.act.length, 2000);
+  assert.strictEqual(b.always, '');
+  assert.strictEqual(c.cut, false);
+  assert.strictEqual(c.act, 'echo a\nrm b');
+});
+
 test('ask lines without a valid id or socket are only events', () => {
   const { hub } = makeHub();
   hub.server = {};

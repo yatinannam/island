@@ -33,19 +33,41 @@
   };
   const verbs = (tool) => VERBS[tool] || [`asks to use ${tool || 'a tool'}`, tool || ''];
   const asker = (q) => q.label + (q.agentId ? ` › ${q.agent || 'agent'}` : '');
-  function fillCmd(node, q) {
-    node.replaceChildren(el('span', 'verb', verbs(q.tool)[1]), document.createTextNode(q.act || q.tool));
-    node.title = (q.desc ? q.desc + '\n' : '') + (q.act || '');
+
+  // What is asked, with nothing hidden: control and bidi characters (which can
+  // hide or reorder text) show as �. In one line (the peek) a line break shows
+  // as ⏎, so two commands never read as one; on the page the lines break.
+  const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f؜‎‏‪-‮⁦-⁩]/g;
+  const plain = (s) => String(s).replace(/\r\n?/g, '\n').replace(/\t/g, '    ').replace(HIDDEN, '�');
+  function fillCmd(node, q, oneLine) {
+    node.replaceChildren(el('span', 'verb', verbs(q.tool)[1]));
+    const text = plain(q.act || q.tool);
+    if (oneLine) {
+      text.split('\n').forEach((line, i) => {
+        if (i) node.append(el('span', 'nl', '⏎'));
+        node.append(document.createTextNode(line));
+      });
+    } else node.append(document.createTextNode(text));
+    node.title = (q.desc ? plain(q.desc) + '\n\n' : '') + text;
   }
-  function askButtons(q, onAnswer) {
+
+  // full: Deny / Always allow / Allow. review: the peek can't show all of it,
+  // so Deny / Review (the page shows it whole). cut: too long for the island
+  // to show at all: only Deny, the rest is answered in the terminal.
+  function askButtons(q, mode, onAnswer, onReview) {
     const row = el('div', 'ask-btns');
-    for (const [a, cls, label] of [['deny', '', 'Deny'], ['always', 'always', 'Always allow'], ['allow', 'allow', 'Allow']]) {
-      if (a === 'always' && !q.always) continue; // Claude offered no "don't ask again" for this one
+    if (mode === 'cut') row.append(el('span', 'note', 'Too long to show here · answer in its terminal'));
+    const add = (cls, label, fn, title) => {
       const b = el('button', cls, label);
-      if (a === 'always') b.title = `Always allow: ${q.always}`;
-      b.addEventListener('click', (e) => { e.stopPropagation(); onAnswer(a); });
+      if (title) b.title = title;
+      b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
       row.append(b);
-    }
+    };
+    add('', 'Deny', () => onAnswer('deny'));
+    if (mode === 'review') add('allow', 'Review', onReview, 'Show all of it in the island');
+    if (mode !== 'full') return row;
+    if (q.always) add('always', 'Always allow', () => onAnswer('always'), `Always allow ${q.always}`); // only when Claude offered it
+    add('allow', 'Allow', () => onAnswer('allow'));
     return row;
   }
 
@@ -164,8 +186,15 @@
     term.title = 'Answer in its terminal';
     term.addEventListener('click', () => window.island.peekClick(q.session));
     top.append(term);
-    fillCmd($('askCmd'), q);
-    $('askbox').querySelector('.ask-btns').replaceWith(askButtons(q, (a) => answerFromPeek(q, a)));
+    const cmd = $('askCmd');
+    fillCmd(cmd, q, true);
+    // Allow only what the peek shows whole (the box is laid out even while hidden)
+    const mode = !q.cut && cmd.scrollWidth <= cmd.clientWidth ? 'full' : 'review';
+    $('askbox').querySelector('.ask-btns').replaceWith(askButtons(q, mode, (a) => answerFromPeek(q, a), () => {
+      openQ = q.id;
+      renderActivity();
+      window.island.activityReview();
+    }));
   }
 
   function answerFromPeek(q, a) {
@@ -319,8 +348,8 @@
   function buildAsk(q) {
     const box = el('div', 'act-ask' + (q.agentId ? ' sub' : ''));
     const cmd = el('div', 'ask-cmd');
-    fillCmd(cmd, q);
-    box.append(cmd, askButtons(q, (a) => {
+    fillCmd(cmd, q, false);
+    box.append(cmd, askButtons(q, q.cut ? 'cut' : 'full', (a) => {
       window.island.activityAnswer(q.id, a);
       activity.questions = activity.questions.filter((x) => x.id !== q.id); // main confirms a moment later
       openQ = null;

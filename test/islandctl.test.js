@@ -267,7 +267,7 @@ test('ask: the question carries the hook fields plus ask, act, desc and always',
   assert.match(m.ask, /^[0-9a-f]{16}$/);
   assert.strictEqual(m.act, 'npm test');
   assert.strictEqual(m.desc, 'Run the tests');
-  assert.strictEqual(m.always, 'Bash(npm test:*)');
+  assert.strictEqual(m.always, 'Bash(npm test:*) in this project');
   assert.strictEqual(typeof m.pid, 'number');
   assert.strictEqual(typeof m.hwnd, 'number');
   assert.strictEqual(typeof m.t, 'number');
@@ -279,9 +279,14 @@ test('ask: every question gets its own id', async () => {
   assert.notStrictEqual(a, b);
 });
 
-test('ask: act is one line of at most 300 characters', async () => {
-  assert.strictEqual((await ask(permission('Bash', { command: 'echo a\r\nb\tc\nd' }))).m.act, 'echo a b c d');
-  assert.strictEqual((await ask(permission('Bash', { command: 'x'.repeat(400) }))).m.act, 'x'.repeat(300));
+test('ask: act keeps line breaks; longer than 2000 characters is cut', async () => {
+  const two = (await ask(permission('Bash', { command: 'echo a\r\nrm -rf x\tb' }))).m;
+  assert.strictEqual(two.act, 'echo a\r\nrm -rf x\tb');
+  assert.strictEqual(two.cut, undefined);
+  const long = (await ask(permission('Bash', { command: 'x'.repeat(2001) }))).m;
+  assert.strictEqual(long.act, 'x'.repeat(2000));
+  assert.strictEqual(long.cut, 1);
+  assert.strictEqual((await ask(permission('PowerShell', { command: 'Get-Item .' }))).m.act, 'Get-Item .');
 });
 
 test('ask: act for Edit, Write, NotebookEdit, WebFetch and WebSearch', async () => {
@@ -293,22 +298,41 @@ test('ask: act for Edit, Write, NotebookEdit, WebFetch and WebSearch', async () 
   assert.strictEqual(await act('WebSearch', { query: 'electron pipes' }), 'electron pipes');
 });
 
-test('ask: act for another tool is its first non-empty string; desc only when a string', async () => {
-  const { m } = await ask(permission('mcp__files__read', { limit: 3, nested: { path: 'no' }, name: '', path: 'C:\\x.txt', other: 'y', description: 5 }));
-  assert.strictEqual(m.act, 'C:\\x.txt');
+test('ask: act for another tool is its whole input; desc only when a string', async () => {
+  const input = { limit: 3, nested: { path: 'no' }, path: 'C:\\x.txt', description: 5 };
+  const { m } = await ask(permission('mcp__files__read', input));
+  assert.deepStrictEqual(JSON.parse(m.act), input);
   assert.strictEqual(m.desc, '');
   assert.strictEqual((await ask(permission('Mystery'))).m.act, '');
 });
 
 test('ask: the always label', async () => {
   const label = async (suggestions) => (await ask(permission('Bash', { command: 'ls' }, suggestions))).m.always;
-  assert.strictEqual(await label([{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'npm test:*' }, { toolName: 'Read' }], behavior: 'allow', destination: 'localSettings' }]), 'Bash(npm test:*), Read');
-  assert.strictEqual(await label([{ type: 'addRules', rules: [{ toolName: 'WebFetch' }], behavior: 'allow', destination: 'session' }]), 'WebFetch');
-  assert.strictEqual(await label([{ type: 'addDirectories', directories: ['C:\\work\\island'], destination: 'session' }]), 'this folder');
-  assert.strictEqual(await label([{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }]), 'acceptEdits');
+  // Exactly what gets applied: every rule or folder, and where Claude keeps it
+  assert.strictEqual(await label([{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'npm test:*' }, { toolName: 'Read' }], behavior: 'allow', destination: 'localSettings' }]), 'Bash(npm test:*), Read in this project');
+  assert.strictEqual(await label([{ type: 'addRules', rules: [{ toolName: 'WebFetch' }], behavior: 'allow', destination: 'session' }]), 'WebFetch for this session');
+  assert.strictEqual(await label([{ type: 'addRules', rules: [{ toolName: 'Read' }], behavior: 'allow', destination: 'userSettings' }]), 'Read in every project');
+  assert.strictEqual(await label([{ type: 'addRules', rules: [{ toolName: 'Read' }], behavior: 'allow', destination: 'projectSettings' }]), 'Read in this project (shared)');
+  assert.strictEqual(await label([{ type: 'addDirectories', directories: ['C:\\work\\island', 'D:\\data'], destination: 'session' }]), 'files in C:\\work\\island, D:\\data for this session');
+  assert.strictEqual(await label([{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }]), 'file edits for this session');
+  // Not offered: nothing, other types, other modes, no behavior, a rule without a tool,
+  // an unknown destination, too many items, too long, hidden characters
   assert.strictEqual(await label([]), '');
   assert.strictEqual(await label(undefined), '');
   assert.strictEqual(await label([{ type: 'removeRules', rules: [{ toolName: 'Bash' }], behavior: 'allow', destination: 'session' }]), '');
+  assert.strictEqual(await label([{ type: 'setMode', mode: 'bypassPermissions', destination: 'session' }]), '');
+  assert.strictEqual(await label([{ type: 'addRules', rules: [{ toolName: 'Read' }], destination: 'session' }]), '');
+  assert.strictEqual(await label([{ type: 'addRules', rules: [{ toolName: 'Read' }, { ruleContent: 'x' }], behavior: 'allow', destination: 'session' }]), '');
+  assert.strictEqual(await label([{ type: 'addRules', rules: [{ toolName: 'Read' }], behavior: 'allow', destination: 'cliArg' }]), '');
+  assert.strictEqual(await label([{ type: 'addRules', rules: Array.from({ length: 11 }, () => ({ toolName: 'Read' })), behavior: 'allow', destination: 'session' }]), '');
+  assert.strictEqual(await label([{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'x'.repeat(150) }], behavior: 'allow', destination: 'session' }]), '');
+  assert.strictEqual(await label([{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'ls\u202e:*' }], behavior: 'allow', destination: 'session' }]), '');
+  assert.strictEqual(await label([{ type: 'addDirectories', directories: ['C:\\a\nD:\\b'], destination: 'session' }]), '');
+});
+
+test('ask: always with a label the island does not offer answers allow without rules', async () => {
+  const suggestions = [{ type: 'setMode', mode: 'bypassPermissions', destination: 'session' }];
+  assert.strictEqual((await ask(permission('Bash', { command: 'ls' }, suggestions), () => 'always')).out, ALLOW);
 });
 
 const statusInput = Buffer.from(JSON.stringify({

@@ -971,6 +971,11 @@ ipcMain.on('activity-jump', (_e, id) => hub.jump(String(id)));
 ipcMain.on('activity-dismiss', (_e, id) => hub.dismiss(String(id), true));
 // Allow / Always allow / Deny for a permission prompt (validated by the hub).
 ipcMain.on('activity-answer', (_e, id, answer) => hub.answer(String(id), String(answer)));
+// Review from a permission peek whose command doesn't fit: the page shows it whole.
+// Opened like a hover (the cursor is on the peek), so it closes when the cursor leaves.
+ipcMain.on('activity-review', () => {
+  if (peek) openIsland(peekDisplay || screen.getPrimaryDisplay(), 2);
+});
 
 // Locked or asleep: peeks wait (the lock screen is another desktop anyway).
 let screenLocked = false;

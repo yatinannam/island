@@ -52,6 +52,8 @@ const AGENT_ID = /^[\w-]{1,40}$/;
 const ASK_ID = /^[0-9a-f]{16}$/;
 const ANSWERS = new Set(['allow', 'always', 'deny']);
 const MAX_QUESTIONS = 20;
+const MAX_ACT = 2000;   // what is asked; longer is cut and not allowed from the island (islandctl.cs MaxAct)
+const MAX_ALWAYS = 160; // the "always" label; a longer one is dropped, never shortened
 // After these, Claude is past whatever it asked in that session or agent.
 const MOVED_ON = new Set(['PostToolUse', 'PostToolUseFailure', 'PermissionDenied', 'UserPromptSubmit', 'Stop', 'StopFailure', 'SessionEnd']);
 // Notification types that mean "Claude is blocked on you". Not idle_prompt
@@ -192,9 +194,14 @@ class Hub extends EventEmitter {
 
   addQuestion(m, e, sock) {
     if (this.questions.size >= MAX_QUESTIONS) { sock.destroy(); return; }
+    const act = str(m.act, MAX_ACT + 1);
     const q = {
       id: m.ask, sock, session: e.session, agentId: e.agentId, agent: e.agent, tool: e.tool,
-      act: str(m.act, 300), desc: str(m.desc, 200), always: str(m.always, 120), at: e.t,
+      act: act.slice(0, MAX_ACT), cut: m.cut === 1 || act.length > MAX_ACT,
+      desc: str(m.desc, 200),
+      // A label that doesn't say all of what "always" applies is not offered at all.
+      always: typeof m.always === 'string' && m.always.length <= MAX_ALWAYS ? m.always : '',
+      at: e.t,
     };
     this.questions.set(q.id, q);
     // Answered in the terminal (Claude stops the hook) or given up: the question goes.
@@ -233,7 +240,7 @@ class Hub extends EventEmitter {
   questionList() {
     return [...this.questions.values()].sort((a, b) => a.at - b.at).map((q) => ({
       id: q.id, session: q.session, label: this.sessions.has(q.session) ? this.label(this.sessions.get(q.session)) : 'Claude',
-      agentId: q.agentId, agent: q.agent, tool: q.tool, act: q.act, desc: q.desc, always: q.always, at: q.at,
+      agentId: q.agentId, agent: q.agent, tool: q.tool, act: q.act, cut: q.cut, desc: q.desc, always: q.always, at: q.at,
     }));
   }
 

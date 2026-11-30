@@ -153,12 +153,17 @@ static class IslandCtl {
     string id = NewId();
     var extra = new StringBuilder();
     extra.Append(",\"ask\":\"").Append(id).Append('"');
+    // The real text, line breaks and all: the island shows them (never joined
+    // into one line, which could make two commands read as one). Longer than
+    // MaxAct is marked cut, and the island then offers no Allow for it.
+    string what = What(Get(f, "tool_name"), toolInput);
     extra.Append(",\"act\":");
-    JsonString(extra, OneLine(What(Get(f, "tool_name"), toolInput)), 300);
+    JsonString(extra, what, MaxAct);
+    if (what.Length > MaxAct) extra.Append(",\"cut\":1");
     extra.Append(",\"desc\":");
     JsonString(extra, OneLine(toolInput == null ? "" : Get(TopLevelStrings(toolInput, new HashSet<string> { "description" }), "description")), 200);
     extra.Append(",\"always\":");
-    JsonString(extra, always, 120);
+    JsonString(extra, always, MaxAlways);
 
     string line = HookLine(input, f, extra.ToString(), out claudePid);
     if (line == null) return;
@@ -178,40 +183,86 @@ static class IslandCtl {
     }
   }
 
+  const int MaxAct = 2000;      // longer: cut, and not allowed from the island
+  const int MaxAlways = 160;    // a longer "always" label: the island doesn't offer it
+  const int MaxAlwaysItems = 10;
+
   // What is asked, in the tool's own words: the command, the file, the URL.
+  // For any other tool its whole input as JSON: what the island shows must be
+  // all that gets approved, not one field of it.
   static string What(string tool, string toolInput) {
     if (toolInput == null) return "";
     string key = null;
-    if (tool == "Bash") key = "command";
+    if (tool == "Bash" || tool == "PowerShell") key = "command";
     else if (tool == "Edit" || tool == "Write" || tool == "MultiEdit") key = "file_path";
     else if (tool == "NotebookEdit") key = "notebook_path";
     else if (tool == "WebFetch") key = "url";
     else if (tool == "WebSearch") key = "query";
-    if (key == null) return FirstString(toolInput);
+    if (key == null) return toolInput.Trim();
     return Get(TopLevelStrings(toolInput, new HashSet<string> { key }), key);
   }
 
-  // The label of the "always" answer, from Claude's first permission
-  // suggestion; empty when there is none the island can offer.
+  // The label of the "always" answer: exactly what Claude's first permission
+  // suggestion applies (every rule or folder, and where it is kept), or empty
+  // when that can't be said in a short line. Empty: the island doesn't offer it.
   static string AlwaysLabel(string suggestion) {
     if (suggestion == null) return "";
-    var t = TopLevelStrings(suggestion, new HashSet<string> { "type", "mode", "behavior" });
+    var t = TopLevelStrings(suggestion, new HashSet<string> { "type", "mode", "behavior", "destination" });
+    string where = Where(Get(t, "destination"));
+    if (where == null) return "";
     string type = Get(t, "type");
-    if (type == "addDirectories") return "this folder";
-    if (type == "setMode") return OneLine(Get(t, "mode"));
-    if (type != "addRules") return "";
-    string behavior = Get(t, "behavior");
-    if (behavior.Length > 0 && behavior != "allow") return "";
-    var parts = new List<string>();
-    var keys = new HashSet<string> { "toolName", "ruleContent" };
-    foreach (string rule in Items(TopLevelRaw(suggestion, "rules"), 20)) {
-      var r = TopLevelStrings(rule, keys);
-      string tool = Get(r, "toolName");
-      if (tool.Length == 0) continue;
-      string content = Get(r, "ruleContent");
-      parts.Add(content.Length > 0 ? tool + "(" + content + ")" : tool);
+    string what = null;
+    if (type == "addRules" && Get(t, "behavior") == "allow") {
+      var rules = Items(TopLevelRaw(suggestion, "rules"), MaxAlwaysItems + 1);
+      if (rules.Count == 0 || rules.Count > MaxAlwaysItems) return "";
+      var parts = new List<string>();
+      var keys = new HashSet<string> { "toolName", "ruleContent" };
+      foreach (string rule in rules) {
+        var r = TopLevelStrings(rule, keys);
+        string tool = Get(r, "toolName");
+        if (tool.Length == 0) return "";
+        string content = Get(r, "ruleContent");
+        parts.Add(content.Length > 0 ? tool + "(" + content + ")" : tool);
+      }
+      what = string.Join(", ", parts);
+    } else if (type == "addDirectories") {
+      var items = Items(TopLevelRaw(suggestion, "directories"), MaxAlwaysItems + 1);
+      if (items.Count == 0 || items.Count > MaxAlwaysItems) return "";
+      var dirs = new List<string>();
+      foreach (string item in items) {
+        if (item[0] != '"') return "";
+        int i = 0;
+        string dir = ReadString(item, ref i);
+        if (dir.Length == 0) return "";
+        dirs.Add(dir);
+      }
+      what = "files in " + string.Join(", ", dirs);
+    } else if (type == "setMode" && Get(t, "mode") == "acceptEdits") {
+      what = "file edits"; // never other modes (bypassPermissions)
     }
-    return OneLine(string.Join(", ", parts));
+    if (what == null) return "";
+    string label = what + " " + where;
+    return label.Length > MaxAlways || Hidden(label) ? "" : label;
+  }
+
+  // Where Claude keeps an "always" answer, in words; null for anything else.
+  static string Where(string destination) {
+    switch (destination) {
+      case "session": return "for this session";
+      case "localSettings": return "in this project";
+      case "projectSettings": return "in this project (shared)";
+      case "userSettings": return "in every project";
+      default: return null;
+    }
+  }
+
+  // Control characters, and the ones that reorder or hide text (bidi).
+  static bool Hidden(string s) {
+    foreach (char c in s) {
+      if (c < 0x20 || (c >= 0x7f && c <= 0x9f) || c == '؜' || c == '‎' || c == '‏'
+        || (c >= '‪' && c <= '‮') || (c >= '⁦' && c <= '⁩')) return true;
+    }
+    return false;
   }
 
   // The hook's decision JSON for the island's answer, or null (no decision).
@@ -473,31 +524,6 @@ static class IslandCtl {
       int end = SkipValue(s, i);
       if (key == want) return s.Substring(i, end - i);
       if (end <= i) return null;
-      i = end;
-    }
-  }
-
-  // The first non-empty string value of an object's own keys, or "".
-  static string FirstString(string obj) {
-    int i = SkipWs(obj, 0);
-    if (i >= obj.Length || obj[i] != '{') return "";
-    i++;
-    while (true) {
-      i = SkipWs(obj, i);
-      if (i >= obj.Length || obj[i] == '}') return "";
-      if (obj[i] == ',') { i++; continue; }
-      if (obj[i] != '"') return "";
-      ReadString(obj, ref i);
-      i = SkipWs(obj, i);
-      if (i >= obj.Length || obj[i] != ':') return "";
-      i = SkipWs(obj, i + 1);
-      if (i < obj.Length && obj[i] == '"') {
-        string v = ReadString(obj, ref i);
-        if (v.Length > 0) return v;
-        continue;
-      }
-      int end = SkipValue(obj, i);
-      if (end <= i) return "";
       i = end;
     }
   }
