@@ -161,13 +161,15 @@
      page. Green = camera, orange = microphone, both when both are in use
      (camera first). Hover (20x14 area) lists the apps. */
   .privacy {
-    position: absolute; top: 3px; right: 24px; z-index: 3; width: 20px; height: 14px;
-    box-sizing: border-box; display: none; align-items: center; justify-content: center; gap: 4px;
+    position: absolute; top: 3px; right: 24px; z-index: 3; width: 20px; height: 14px; display: none;
   }
-  .privacy.on { display: flex; }
+  .privacy.on { display: block; }
+  /* Size, place and ring on whole device pixels (layoutDots): at 125 % a 6 px
+     dot is 7.5 px, and the second dot fell half a pixel off, blurred and wider. */
   .pdot {
-    width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--cam);
-    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+    position: absolute; left: 0; top: 0; width: var(--pd, 6px); height: var(--pd, 6px);
+    border-radius: 50%; background: var(--cam);
+    box-shadow: 0 0 0 var(--hair, 1px) rgba(0, 0, 0, 0.35);
     transform: scale(0.6); opacity: 0;
     transition: transform 180ms cubic-bezier(0.2, 0.9, 0.3, 1.2), opacity 180ms ease;
   }
@@ -183,8 +185,8 @@
   }
   .privacy:hover .ptip { opacity: 1; transform: none; transition-delay: 120ms; }
   /* The same dots in the closed notch (shown only by notch-on, never by .pdot.shown) */
-  .notch-dots { position: absolute; left: 50%; top: 6px; transform: translateX(-50%); display: none; gap: 4px; }
-  .privacy-notch:not(.open):not(.peek) .notch-dots.notch-on { display: flex; }
+  .notch-dots { position: absolute; left: 0; top: 0; display: none; }
+  .privacy-notch:not(.open):not(.peek) .notch-dots.notch-on { display: block; }
   .notch-dots .pdot { transform: none; opacity: 1; }
   /* Song and artist names are links: they look like plain text until hovered,
      and only the text itself is clickable (not the row) */
@@ -1007,6 +1009,7 @@
     $('notchCam').classList.toggle('off', !cam);
     $('notchMic').classList.toggle('off', !mic);
     $('notchDots').classList.toggle('notch-on', any);
+    layoutDots();
     $('ptip').replaceChildren(...[
       cam ? 'Camera: ' + privacy.cam.join(', ') : '',
       mic ? 'Microphone: ' + privacy.mic.join(', ') : '',
@@ -1020,6 +1023,41 @@
       kick();
     }
   }
+
+  // Puts the dots on whole device pixels, so both look the same (Yatin's 125 %
+  // screenshot: the green dot was 7x7, the orange one half a pixel off and 8
+  // wide). Dot size and gap are odd pixel counts, so one or two dots center on
+  // whole pixels; positions come from where each box sits in the window:
+  // the open island's dot box (380 wide content, box 336-356, dots centered,
+  // 10 px down) and the closed notch (64 wide, centered, 9 px down).
+  function layoutDots() {
+    const dpr = window.devicePixelRatio || 1;
+    const odd = (v) => Math.max(1, 2 * Math.round((v - 1) / 2) + 1);
+    const d = odd(6 * dpr), g = odd(4 * dpr);
+    const root = document.documentElement.style;
+    root.setProperty('--pd', d / dpr + 'px');
+    root.setProperty('--hair', 1 / dpr + 'px');
+    const cam = privacy.cam.length > 0, mic = privacy.mic.length > 0;
+    const n = (cam ? 1 : 0) + (mic ? 1 : 0);
+    if (!n) return;
+    const group = n * d + (n - 1) * g;
+    // centerX/centerY: where the dots' middle goes, in window px; boxX/boxY: the box they sit in.
+    const place = (camDot, micDot, centerX, centerY, boxX, boxY) => {
+      const left = Math.round(centerX * dpr - group / 2);
+      const top = Math.round(centerY * dpr - d / 2);
+      let x = left;
+      for (const [dot, on] of [[camDot, cam], [micDot, mic]]) {
+        if (!on) continue;
+        dot.style.left = x / dpr - boxX + 'px';
+        dot.style.top = top / dpr - boxY + 'px';
+        x += d + g;
+      }
+    };
+    const mid = innerWidth / 2;
+    place($('pdotCam'), $('pdotMic'), mid - 190 + 346, 10, mid - 190 + 336, 3);
+    place($('notchCam'), $('notchMic'), mid, 9, mid - 32, 0);
+  }
+  addEventListener('resize', layoutDots);
 
   function onPrivacy(p) {
     const list = (v) => (Array.isArray(v) ? v.filter((s) => typeof s === 'string').slice(0, 20) : []);
