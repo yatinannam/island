@@ -32,9 +32,13 @@ Drop files, folders or images from a browser onto the island, and drag them into
 
 ### Claude Code sessions (optional)
 
-Lists your Claude Code sessions and what each one is doing: working, waiting for your input, or finished. Subagents get their own lines under their session, so you can see what each one is up to, and a session that is waiting on its subagents finishes once, when they are all done. Off by default; turn it on in Settings.
+Lists your Claude Code sessions and what each one is doing: working, waiting for your input, or finished. Subagents get their own lines under their session, so you can see what each one is up to, and a session that is waiting on its subagents finishes once, when they are all done. Your plan's usage, the 5-hour and weekly limits, shows at the bottom of the page or in its header. Off by default; turn it on in Settings.
 
-<img src="docs/images/claude-code.png" alt="Claude Code page: one session needs input for Bash; another is waiting on one subagent, Explore, which is running Grep">
+<img src="docs/images/claude-code.png" alt="Claude Code page: a session waiting on one subagent, Explore, which is running Grep; below, 5-hour usage 42% and week 18%">
+
+When Claude asks for permission, the island shows what it wants to do, and you can answer right there: **Allow**, **Always allow** (when Claude offers it) or **Deny**. Questions from several sessions or subagents come one at a time. The terminal asks as usual too, and whichever you answer first counts.
+
+<img src="docs/images/ask.png" alt="A permission peek: island asks to run npm test -- --watch=false, with Deny, Always allow and Allow">
 
 When a task finishes or Claude needs your input, the closed island shows a small notification, a *peek*. Click it, or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>J</kbd>, to switch to that session's terminal.
 
@@ -78,27 +82,31 @@ Settings, the shelf and a small timing log are stored in `%APPDATA%\island`. Uni
 | Add files to the shelf | Drop them on the island |
 | Use a file from the shelf | Drag it into any app, or double-click to open it |
 | Pin the island open | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd> |
+| Answer Claude Code's permission prompt | Allow, Always allow or Deny on its peek, or on the Claude Code page |
 | Go to the Claude Code session that needs you | Click its peek, or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>J</kbd> |
 | Open Settings | Click the tray icon |
 | Quit | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Q</kbd>, or right-click the tray icon |
 
-Settings include the background (glass or solid), transparency, album-art tint, open and close delays, starting with Windows, keeping the tray icon on the taskbar, the camera and mic dot, clearing the shelf, Claude Code, and updates.
+Settings include the background (glass or solid), transparency, album-art tint, open and close delays, starting with Windows, keeping the tray icon on the taskbar, the camera and mic dot, clearing the shelf, Claude Code (with where its usage shows), and updates.
 
 ## Claude Code
 
 Claude Code support is off by default. To turn it on, open Settings from the tray icon and switch on **Claude Code**. The app backs up `~/.claude/settings.json` (or the `settings.json` in `CLAUDE_CONFIG_DIR`), then adds its hooks; your other hooks and settings stay as they are. Running sessions pick up the change on their own. Switching it off removes only those hooks, along with the Claude Code page and <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>J</kbd>.
+
+Claude Code tells only its status line about your plan's usage, so the app also puts a small step in front of your status line command: it reads the usage and passes the same input on to your command, so your status line looks as before. Switching Claude Code off puts your status line back exactly as it was. Usage shows for Pro and Max plans, once a session has drawn its status line.
 
 | When a session | The island |
 |---|---|
 | Is working | Lists it on the Claude Code page with the elapsed time |
 | Runs subagents | Lists each one under the session with the tool it is using; the session shows *waiting on N agents* until they are done |
 | Finishes a task of 10 seconds or more | Shows a green peek for 5 seconds, with a sound, once per task, subagents included |
-| Needs your input (a permission prompt or a question) | Shows an amber peek until Claude continues, or you click or dismiss it |
+| Asks for permission | Shows what it wants to do with Allow, Always allow and Deny, in a peek and on the Claude Code page, until you or the terminal answer |
+| Needs your input otherwise (a question) | Shows an amber peek until Claude continues, or you click or dismiss it |
 | Ends | Marks it as closed |
 
 Peeks are skipped when that session's terminal is already in front, and wait while a fullscreen app, a presentation or Do Not Disturb is on, or the PC is locked. While the island is open, updates appear as a one-line banner instead. Sounds can be turned off in Settings.
 
-Peeks show only the project folder name, the status and the tool name, never your prompts or code. Turn Claude Code off before uninstalling, so Claude Code is not left with hooks that point to a removed program.
+Peeks show the project folder name, the status and the tool name, and for a permission prompt what Claude asks to do (the command, the file and its change, or the address); never your prompts or Claude's replies. Allow is offered only when the island shows the whole request: a command too wide for the peek opens in full on the Claude Code page first, line breaks are marked, and a request too long to show can only be denied there. *Always allow* says exactly which rule it adds and where Claude keeps it (this session, this project, or every project). Turn Claude Code off before uninstalling, so Claude Code is not left with hooks and a status line that point to a removed program.
 
 ## Known limitations
 
@@ -116,11 +124,11 @@ island keeps a small timing log at `%APPDATA%\island\island.log`: when it starte
 
 ## Privacy
 
-The only network traffic is the update check: every 6 hours the app asks GitHub for the latest release, and downloads the installer when there is a newer one. No identifiers or usage data are sent, and turning off *Update automatically* in Settings stops it. Otherwise the app reads what Windows' media controls publish (artist links come from a list that ships with the app, so looking one up never leaves your PC), asks Windows which apps are using the camera or microphone right now (it never opens either itself), captures the screen behind the island only to blur it (in memory, never saved), listens to your speakers' output only to move the equalizer bars, and, with Claude Code switched on, receives session events over a local pipe that only your Windows account can write to. The timing log holds times and states only, no titles, file names or Claude Code text, and stays on your PC. [SECURITY.md](SECURITY.md) lists everything the app accesses and how to report a vulnerability.
+The only network traffic is the update check: every 6 hours the app asks GitHub for the latest release, and downloads the installer when there is a newer one. No identifiers or usage data are sent, and turning off *Update automatically* in Settings stops it. Otherwise the app reads what Windows' media controls publish (artist links come from a list that ships with the app, so looking one up never leaves your PC), asks Windows which apps are using the camera or microphone right now (it never opens either itself), captures the screen behind the island only to blur it (in memory, never saved), listens to your speakers' output only to move the equalizer bars, and, with Claude Code switched on, receives session events, permission requests and your plan's usage percentages over a local pipe that only your Windows account can write to (and answers permission requests only to an island running as you). The timing log holds times and states only, no titles, file names or Claude Code text, and stays on your PC. [SECURITY.md](SECURITY.md) lists everything the app accesses and how to report a vulnerability.
 
 ## How it works
 
-The app is built on Electron. A main process polls the cursor and opens the island; a single transparent, click-through window draws it on a canvas, including its own glass, since Windows cannot blur behind a non-rectangular window. Two small C# helpers, compiled with the C# compiler that ships with Windows, do what Electron can't: one reads Windows' media sessions and which apps are using the camera and microphone; the other receives Claude Code's hooks and brings a window to the front (a session's terminal, or the music player when you click the song name). Artist links come from a list built from MusicBrainz data that ships with the app.
+The app is built on Electron. A main process polls the cursor and opens the island; a single transparent, click-through window draws it on a canvas, including its own glass, since Windows cannot blur behind a non-rectangular window. Two small C# helpers, compiled with the C# compiler that ships with Windows, do what Electron can't: one reads Windows' media sessions and which apps are using the camera and microphone; the other receives Claude Code's hooks (and hands back your answer to a permission prompt) and brings a window to the front (a session's terminal, or the music player when you click the song name). Artist links come from a list built from MusicBrainz data that ships with the app.
 
 ```mermaid
 flowchart LR

@@ -4,8 +4,8 @@
 // Rendered offscreen at 2x; nothing shows on screen.
 //
 //   electron scripts/readme-images.js <scene> <out.png>
-//   scenes: hero, music, shelf, claude, peek-a, peek-b (the two halves of
-//   peeks.png), and `join <a.png> <b.png> <out.png>` to put the halves together.
+//   scenes: hero, music, shelf, claude, ask (a permission peek with Allow /
+//   Deny), peek-a, peek-b (the two halves of peeks.png), and `join <a.png> <b.png> <out.png>` to put the halves together.
 //
 // One page load per process (a second load in the same process fails), so
 // each scene is its own run. Images get rounded corners so they sit as cards
@@ -24,6 +24,7 @@ const SCENES = {
   music: { w: 720, h: 170 },
   shelf: { w: 720, h: 170 },
   claude: { w: 720, h: 170 },
+  ask: { w: 440, h: 150 },
   'peek-a': { w: 380, h: 72, full: 760, ox: 0 },
   'peek-b': { w: 380, h: 72, full: 760, ox: 380 },
 };
@@ -88,8 +89,17 @@ if (process.argv.includes('join')) {
       { id: 'b2', label: 'Plan', type: 'Plan', state: 'done', tool: 'Read', askTool: '', startedAt: now - 80000, endedAt: now - 60000, lastEventAt: now - 60000 },
     ] },
   ];
+  // The page has room for 2 lines above the usage line: ask.png shows the
+  // session that needs you, so here only the one with a subagent.
+  if (scene === 'claude') sessions.shift();
+  // Plan usage on the Claude Code page; the question the ask peek shows.
+  const usage = { five: { p: 42, r: Math.round(now / 1000) + 5400 }, week: { p: 18, r: Math.round(now / 1000) + 3 * 86400 } };
+  const questions = scene === 'ask' ? [{
+    id: 'q1', session: 'a', label: 'island', agentId: '', agent: '', tool: 'Bash', act: 'npm test -- --watch=false',
+    cut: false, desc: 'Run the tests', always: 'Bash(npm test:*) in this project', at: now - 2000,
+  }] : [];
   // Claude Code is off by default: its page and dot only in its own scenes.
-  const claudeOn = scene === 'claude' || peek;
+  const claudeOn = scene === 'claude' || scene === 'ask' || peek;
   ipcMain.handle('snapshot', async () => ({
     config: { glass: true, dark: true, transparency: 35, songColor: hero ? 40 : 22 },
     media, art: null, shelf: [], activity: { connected: claudeOn ? 'on' : 'off', sessions: [] },
@@ -193,7 +203,7 @@ if (process.argv.includes('join')) {
     await js(PAGE_SETUP);
     await sleep(300);
     await js('setArt(window.__art); ' + (scene === 'shelf' ? 'renderShelf(window.__shelf);' : '') + ' 1');
-    if (claudeOn) send('activity', { connected: 'on', sessions });
+    if (claudeOn) send('activity', { connected: 'on', sessions, questions, usage: scene === 'claude' ? usage : null, usagePos: 'bottom' });
     send('capture', { sourceId: 'wallpaper', display: { x: 0, y: 0, width: W, height: H }, window: { x: 0, y: 0, width: W, height: H } });
     await sleep(300);
     const pageFor = { hero: 0, music: 0, shelf: 1, claude: 2 };
@@ -201,7 +211,9 @@ if (process.argv.includes('join')) {
       send('open-page', pageFor[scene]);
       send('island-state', 'open');
     } else {
-      send('peek', scene === 'peek-a'
+      send('peek', scene === 'ask'
+        ? { key: 3, session: 'a', kind: 'permission', label: 'island', tool: 'Bash', durationMs: 0, chime: false }
+        : scene === 'peek-a'
         ? { key: 1, session: 'c', kind: 'finished', label: 'api', tool: '', durationMs: 134000, chime: false }
         : { key: 2, session: 'a', kind: 'permission', label: 'island', tool: 'Bash', durationMs: 0, chime: false });
     }

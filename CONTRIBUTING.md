@@ -37,6 +37,8 @@ There is no automated UI test suite yet; changes are verified on a real Windows 
 - `ISLAND_CSS="..."` injects CSS into the island page, e.g. to force a state for a screenshot.
 - `paging.js` has no DOM and loads in Node: feed it wheel events (`{ t, dx, dy, notch }`, a zero-delta event when the fingers lift) and frames to check swipe changes without a touchpad.
 - `CLAUDE_CONFIG_DIR=<empty folder>` makes island treat that folder as Claude Code's config, so the Claude Code switch can be tested without touching `~/.claude`.
+- Permission answers end to end, without your own Claude settings: connect the switch with a scratch `CLAUDE_CONFIG_DIR`, then run `claude -p "<ask it to run a command>" --setting-sources project,local --settings <scratch>\settings.json --permission-mode default` (unset `CLAUDECODE`; excluding user settings keeps your own hooks out). `-p` sends no `permission_prompt` notification, so the question shows on the Claude Code page, and as a peek after 8 s. A fake question needs no Claude at all: pipe a `PermissionRequest` hook JSON into `activity\bin\islandctl.exe ask` from a process that stays alive while it waits (islandctl treats its first non-shell ancestor as the Claude process). `ISLAND_PIPE=\\.\pipe\<name>` points islandctl at another pipe.
+- Plan usage: pipe Claude Code's status line JSON (with `rate_limits.five_hour` / `seven_day`) into `activity\bin\islandctl.exe status --tee`; it prints the same input back.
 - Scripted mouse tests (`SetCursorPos` + `mouse_event`) work, but place clicks on spots that are harmless on every page: a missed page switch otherwise lands on media controls and changes someone's playback.
 
 ### Flags, environment variables and hotkeys
@@ -53,6 +55,7 @@ There is no automated UI test suite yet; changes are verified on a real Windows 
 | `ISLAND_CSS=<css>` | Inject CSS into the island page |
 | `ISLAND_UPDATE_URL=<url>` | Check a local fake "latest release" (`http://127.0.0.1:<port>/...` only) instead of GitHub; also enables updates in a development copy |
 | `CLAUDE_CONFIG_DIR=<folder>` | Claude Code's own setting for its config folder; island reads and writes its hooks there |
+| `ISLAND_PIPE=\\.\pipe\<name>` | `islandctl.exe` sends to this pipe instead of `island-<user>` (tests; only `\\.\pipe\` names) |
 | `ISLAND_PRIVACY_FAKE=<file>` | Take camera/mic use from a text file instead of Windows: lines `cam <pid>` and `mic <pid>` (a running process's id), read every 300 ms. To test the dot without a camera. |
 | `ISLAND_ARTISTS=<file.tsv>` | Use this artist list instead of `media/artists.tsv` (an empty file makes every artist open a search) |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd> / <kbd>Q</kbd> / <kbd>J</kbd> | Pin the island open / quit / go to the Claude Code session that needs you (only while Claude Code is on) |
@@ -68,7 +71,7 @@ Launching a second copy without flags opens the settings flyout in the running o
 
 ```powershell
 $electron = '.\node_modules\electron\dist\electron.exe'
-foreach ($s in 'hero', 'music', 'shelf', 'claude', 'peek-a', 'peek-b') { & $electron scripts\readme-images.js $s "$env:TEMP\$s.png" }
+foreach ($s in 'hero', 'music', 'shelf', 'claude', 'ask', 'peek-a', 'peek-b') { & $electron scripts\readme-images.js $s "$env:TEMP\$s.png" }
 & $electron scripts\readme-images.js join "$env:TEMP\peek-a.png" "$env:TEMP\peek-b.png" docs\images\peeks.png
 ```
 

@@ -182,11 +182,16 @@ flowchart LR
   cc["Claude Code<br/>(any session)"] -- "hook JSON on stdin" --> ctl["islandctl.exe hook"]
   ctl -- "one JSON line over the<br/>named pipe island-&lt;user&gt;" --> hub["activity/hub.js<br/>(main process)"]
   hub -- "peek / banner / sessions" --> view["activity-view.js<br/>(island renderer)"]
-  view -- "click: jump" --> hub
+  view -- "click: jump, answer" --> hub
   hub -- "islandctl focus / state" --> ctl2["islandctl.exe"]
+  cc -- "PermissionRequest (waits)" --> ask["islandctl.exe ask"]
+  ask <-- "question / answer on one<br/>pipe connection" --> hub
+  cc -- "status line JSON" --> st["islandctl.exe status --tee"]
+  st -- "usage line" --> hub
+  st -- "same input" --> own["your status line command"]
 ```
 
-1. **Hooks.** Each hook runs `islandctl.exe hook` in exec form (no shell) with `async: true`, so Claude Code never waits for it. The events are `UserPromptSubmit` (working), `Stop` and `StopFailure` (finished, or ended on an error), `Notification` (`permission_prompt` and `elicitation_dialog` mean Claude needs you; `idle_prompt`, the reminder a minute after a turn ends, is ignored), `PermissionRequest` (which tool a prompt is for), `PostToolUse`, `PostToolUseFailure` and `PermissionDenied` (Claude continued), `SubagentStart` and `SubagentStop` (subagents) and `SessionEnd`. A connection made by an island before 0.5.0 lacks `SubagentStart`; island adds it by itself (`claude-hooks.js` `upgrade`) when all its hooks point at its own `islandctl.exe`.
+1. **Hooks.** Each hook runs `islandctl.exe hook` in exec form (no shell) with `async: true`, so Claude Code never waits for it. The events are `UserPromptSubmit` (working), `Stop` and `StopFailure` (finished, or ended on an error), `Notification` (`permission_prompt` and `elicitation_dialog` mean Claude needs you; `idle_prompt`, the reminder a minute after a turn ends, is ignored), `PermissionRequest` (which tool a prompt is for; since 0.8.0 run as `islandctl.exe ask`, synchronously, see step 5), `PostToolUse`, `PostToolUseFailure` and `PermissionDenied` (Claude continued), `SubagentStart` and `SubagentStop` (subagents) and `SessionEnd`. A connection made by an older island lacks what was added since (`SubagentStart` in 0.5.0; `ask` and the status line wrapper in 0.8.0); island adds it by itself (`claude-hooks.js` `upgrade`) when all its hooks point at its own `islandctl.exe`.
 2. **`islandctl.exe`** (`activity/islandctl.cs`, C# 5, built as a GUI program so no console window flashes). `hook` reads the hook JSON and keeps only a few top-level string fields; a small scanner skips `tool_input` and `tool_response`. Since 0.5.0 it also passes `agent_id` (set on every event fired inside a subagent), a flag when `prompt` starts with `<task-notification>` (a subagent reporting back; the prompt itself is never passed), and, on `Stop`, the ids of `background_tasks` entries that are subagents still running. It finds the Claude process (the first ancestor that is not a shell) and its terminal window (`AttachConsole` and `GetConsoleWindow`; in Windows Terminal that is a hidden pseudo-console window owned by the terminal window, hence `GetAncestor(GA_ROOTOWNER)`), and writes one line to the pipe. It prints nothing, always exits 0, and stops at once if no island is listening. A run takes about 85 ms, in the background.
 3. **Hub.** There is one session per `session_id`, labelled with its project folder (`island`, then `island 2` for a second session in the same folder). A session is shown as closed when its Claude process exits, and as idle after 2 minutes without events. Peeks follow these rules:
    - A finished peek shows for 5 s, only if the turn took 10 s or more and its terminal is not in front. A needs-you peek always shows and stays until that session continues, or the peek is clicked or dismissed. Removing a row from the Claude Code page removes the session in any state; it returns with its next event.
@@ -197,6 +202,12 @@ flowchart LR
    - While the island is open, updates show as a one-line banner instead.
    - Sounds are made with Web Audio: rising for finished, a double tap for needs-you, falling for an error. Each peek sounds at most once.
 4. **Peek and page.** A peek (300×40 DIP) is the same canvas silhouette, sprung to a smaller size. The main tick gives it the mouse while the cursor is on it, and its timer pauses meanwhile. The hot zone still opens the island, on the Claude Code page while a peek shows. Clicking a peek or a row, or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>J</kbd> (the latest session that needs you, else the latest that finished), runs `islandctl focus <hwnd>` (`AttachThreadInput` and `SetForegroundWindow`). This brings the terminal window forward, not a specific tab.
+5. **Answers and usage (0.8.0).**
+   - **Ask.** `PermissionRequest` runs `islandctl.exe ask` without `async` and with `timeout: 600`, so Claude Code waits for it while its terminal prompt shows too; whichever answers first wins (Claude ends the hook when the terminal answers). `ask` sends the usual event line plus `ask` (a random 16-hex id), `act` (what is asked: the command; the file and its change, `- ` old and `+ ` new lines; the file and content of a write; the URL or search; any other tool's whole input as JSON; at most 2,000 characters, `cut` past that), `desc` and `always`, and keeps the connection open. It answers only to a pipe server of the same Windows user (`GetNamedPipeServerProcessId`, token SID), and exits with its Claude process or after 610 s. The reply `{"id","answer"}` becomes Claude Code's decision: `allow`; `always` = allow plus the first permission suggestion as `updatedPermissions`, verbatim; `deny` with a message. Anything else, or a closed connection, prints nothing and the terminal decides.
+   - **The always label** describes exactly what the suggestion applies: every rule (`Bash(npm test:*), Read`) or folder (`files in C:\work`) and where Claude keeps it (`for this session`, `in this project`, `in this project (shared)`, `in every project`). Unknown types or destinations, `setMode` other than `acceptEdits`, more than 10 items, more than 160 characters, or control, bidi or invisible characters: no label, and the island offers no *Always allow*.
+   - **Hub.** Questions are kept by id with their connection, oldest first, at most 20. One goes when it is answered, when its connection closes, or when Claude moves on in that session or agent (`UserPromptSubmit`, `Stop`, `StopFailure`, `SessionEnd`; a tool's own `PostToolUse`, `PostToolUseFailure` or `PermissionDenied` only for a question about that tool). A cut question accepts only `deny`; `always` needs a label. An `ask` line that doesn't become a question (flood, bad session id, too many waiting) gets its connection closed, so the hook gives up at once. If Claude's `permission_prompt` notification hasn't come 8 s after a question, the session needs you anyway (that notification normally brings the peek, a few seconds into the prompt).
+   - **Renderer.** A permission peek with a waiting question grows to 360×118 DIP (`ASK_W`/`ASK_H`, the main tick's hit rect too): who asks (session › agent), "n of N", *Terminal ↗*, the request in a monospace chip (line breaks as `⏎`, hidden characters as `�`) and Deny / Always allow / Allow. Allow only when the chip shows it whole (the text's fractional width with 4 px spare); otherwise Deny / Review, which opens the island on the Claude Code page with the request in full. An answer shows its result in the pill for a second (also after Claude has moved on and main ended the peek), or "Already answered" when the terminal was first, then the next question. On the page, a row with a question reads *needs you* and unfolds it under itself (one at a time, the oldest unless picked), kept in view until the wheel moves the list.
+   - **Usage.** Claude Code gives `rate_limits` only to its status line, so connecting wraps it: `"<islandctl>" status --tee | (` newline, the user's command, newline `)`, or `"<islandctl>" status` when there was none (Claude Code runs status lines with bash on Windows). `status` reads stdin, copies it to stdout and closes stdout (so the user's command gets end of input at once), then sends `{"event":"Usage","five":{"p","r"},"week":{"p","r"}}` with a 300 ms pipe timeout. Disconnecting unwraps it to the exact original. The hub keeps the latest values and drops a window once its reset time passes. The page shows them at the bottom (`5-hour ▬ 42%   Week ▬ 18%`) or in the header (`5h`/`Wk`), setting `claudeUsagePos`; orange from 80 %, and at 100 % red text with the reset time. The title "Claude Code" never wraps or shrinks; only the summary next to it shortens.
 
 ## Updates
 
@@ -224,6 +235,7 @@ For tests, `ISLAND_UPDATE_URL` can point the check at a local server (`http://12
 | `autoUpdate` | `true` | bool | Check for, download and install updates automatically |
 | `privacyDot` | `true` | bool | The camera/mic dot |
 | `privacyClosed` | `false` | bool | Also show it in a small notch while the island is closed |
+| `claudeUsagePos` | `'bottom'` | `'bottom'`, `'header'` | Where Claude plan usage shows on the Claude Code page |
 | `trayPromotedGuids` | `[]` | string[] | Internal: tray icons already moved to the taskbar once |
 
 *Start with Windows* is not stored here; it is the login item of the running executable (`app.setLoginItemSettings`). The Claude Code switch is not stored either; it reflects Claude Code's own settings. Changing a look setting keeps the island open on the primary display as a live preview until the flyout closes.
@@ -244,7 +256,7 @@ Island window (`preload.js`, `window.island`):
 | main → renderer | `island-state` | `'open'` or `'closed'` |
 | main → renderer | `open-page` | page for the next open (0 Music, 2 Claude Code) |
 | main → renderer | `peek` / `banner` | `{ key, session, kind, label, tool, durationMs, chime }` or `null` |
-| main → renderer | `activity` | `{ connected, sessions: [{ id, label, state, needsKind, tool, turnStart, durationMs, endedAt, lastEventAt, agentsUsed, agents: [{ id, label, type, state, tool, askTool, startedAt, endedAt, lastEventAt }], canJump }] }`; `connected` is `'off'` when the feature is off |
+| main → renderer | `activity` | `{ connected, sessions: [{ id, label, state, needsKind, tool, turnStart, durationMs, endedAt, lastEventAt, agentsUsed, agents: [{ id, label, type, state, tool, askTool, startedAt, endedAt, lastEventAt }], canJump }], questions: [{ id, session, label, agentId, agent, tool, act, cut, desc, always, at }], usage: { five: { p, r }, week: { p, r } } or null, usagePos }`; `connected` is `'off'` when the feature is off |
 | main → renderer | `config` | `{ glass, dark, transparency, songColor }` |
 | main → renderer | `capture` | `{ sourceId, display, window }` (bounds in DIP) |
 | main → renderer | `media-state` / `media-art` | the helper's `state` (plus `artists: [{ name, id }]` for Spotify) / `{ key, url }` |
@@ -257,6 +269,8 @@ Island window (`preload.js`, `window.island`):
 | renderer → main | `shelf-add` / `shelf-add-data` | `string[]` / `{ name, bytes }` |
 | renderer → main | `shelf-remove` / `shelf-open` / `shelf-clear` / `shelf-drag` | id / id / none / `string[]` |
 | renderer → main | `peek-click` / `peek-dismiss` / `activity-jump` / `activity-dismiss` | session id |
+| renderer → main (invoke) | `activity-answer` | question id, `allow`, `always` or `deny`; returns whether it counted |
+| renderer → main | `activity-review` | none: opens the island on the Claude Code page while a peek shows |
 | renderer → main | `debug` | string, logged with `ISLAND_DEBUG=1` |
 
 Settings flyout (`settings-preload.js`, `window.settings`): `settings-get` (invoke), `settings-set` (partial settings), `settings-action` (`quit`, `hide`, `pin`, `start-with-windows-on`/`-off`, `tray-shown-on`/`-off`, `shelf-clear`, `claude-on`/`-off`, `update-check`, `update-install`) and `settings-size` (the page's natural height). The main process sends `settings`, `settings-shown` and `settings-hiding`; the page fades its content out before the window hides.
@@ -274,9 +288,9 @@ activity-rows.js          which subagent lines show under a session (also loads 
 diag-log.js               island.log: local timings around sleep and slow opens
 test/                     node --test (bun run test): islandctl, hub rules, hooks, agent lines, artist list
 activity/hub.js           Claude Code sessions and peek rules (main process, named pipe)
-activity/claude-hooks.js  the Claude Code switch: island's hooks in Claude Code's settings
+activity/claude-hooks.js  the Claude Code switch: island's hooks and status line wrapper in Claude Code's settings
 activity/helper.js        compiles and runs islandctl.exe
-activity/islandctl.cs     hook bridge, foreground and Do Not Disturb state, window focus, app activation (C# 5)
+activity/islandctl.cs     hook bridge, permission answers (ask), plan usage (status), foreground and Do Not Disturb state, window focus, app activation (C# 5)
 settings.html             settings flyout
 settings-preload.js       window.settings bridge
 settings.js               settings store (validation, delayed save)
