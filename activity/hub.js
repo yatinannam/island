@@ -49,6 +49,11 @@ const EVENTS = new Set([
   'Notification', 'Stop', 'StopFailure', 'SubagentStart', 'SubagentStop', 'SessionEnd',
 ]);
 const AGENT_ID = /^[\w-]{1,40}$/;
+const ASK_ID = /^[0-9a-f]{16}$/;
+const ANSWERS = new Set(['allow', 'always', 'deny']);
+const MAX_QUESTIONS = 20;
+// After these, Claude is past whatever it asked in that session or agent.
+const MOVED_ON = new Set(['PostToolUse', 'PostToolUseFailure', 'PermissionDenied', 'UserPromptSubmit', 'Stop', 'StopFailure', 'SessionEnd']);
 // Notification types that mean "Claude is blocked on you". Not idle_prompt
 // (Claude finished a while ago and you haven't typed): that session is just
 // finished, and Yatin found an amber "waiting for you" on it confusing.
@@ -95,6 +100,11 @@ class Hub extends EventEmitter {
     this.seq = 0;
     this.lastTick = Date.now();
     this.burst = { at: 0, n: 0 };
+    // Permission questions `islandctl ask` keeps open (its connection stays up
+    // until the island answers or Claude stops waiting): id -> question.
+    this.questions = new Map();
+    // Plan usage from Claude Code's status line (islandctl status): { five, week, at } or null.
+    this.usage = null;
   }
 
   // Runs while Claude Code is on in settings; stop() forgets everything.
@@ -110,7 +120,7 @@ class Hub extends EventEmitter {
         while ((i = buf.indexOf('\n')) >= 0) {
           const line = buf.slice(0, i);
           buf = buf.slice(i + 1);
-          this.onLine(line);
+          this.onLine(line, sock);
         }
       });
       sock.on('error', () => {});
@@ -128,6 +138,9 @@ class Hub extends EventEmitter {
     this.server = null;
     this.queue = [];
     if (this.current) this.hide(false);
+    for (const q of this.questions.values()) q.sock.destroy(); // Claude keeps asking in the terminal
+    this.questions.clear();
+    this.usage = null;
     if (this.sessions.size) {
       this.sessions.clear();
       this.emitSessions();
@@ -138,16 +151,19 @@ class Hub extends EventEmitter {
     return !!this.server;
   }
 
-  onLine(line) {
+  // sock: the connection the line came on (kept open by `islandctl ask`).
+  onLine(line, sock) {
     if (!this.server) return;
     const now = Date.now();
     if (now - this.burst.at > 1000) this.burst = { at: now, n: 0 };
     if (++this.burst.n > 200) return; // flood
     let m;
     try { m = JSON.parse(line); } catch { return; }
-    if (!m || m.v !== 1 || m.src !== 'claude' || !EVENTS.has(m.event)) return;
+    if (!m || m.v !== 1 || m.src !== 'claude') return;
+    if (m.event === 'Usage') { this.onUsage(m, now); return; }
+    if (!EVENTS.has(m.event)) return;
     if (typeof m.session !== 'string' || !/^[\w.-]{1,100}$/.test(m.session)) return;
-    this.onEvent({
+    const e = {
       event: m.event,
       session: m.session,
       cwd: str(m.cwd, 500),
@@ -164,7 +180,84 @@ class Hub extends EventEmitter {
       pid: int(m.pid),
       hwnd: int(m.hwnd),
       t: Number.isFinite(m.t) && Math.abs(m.t - now) < 60000 ? m.t : now,
+    };
+    this.onEvent(e);
+    // A permission prompt `islandctl ask` holds open for an answer from the island.
+    if (m.event === 'PermissionRequest' && sock && typeof m.ask === 'string' && ASK_ID.test(m.ask) && !this.questions.has(m.ask)) {
+      this.addQuestion(m, e, sock);
+    }
+  }
+
+  // ---- permission questions ----------------------------------------------------
+
+  addQuestion(m, e, sock) {
+    if (this.questions.size >= MAX_QUESTIONS) { sock.destroy(); return; }
+    const q = {
+      id: m.ask, sock, session: e.session, agentId: e.agentId, agent: e.agent, tool: e.tool,
+      act: str(m.act, 300), desc: str(m.desc, 200), always: str(m.always, 120), at: e.t,
+    };
+    this.questions.set(q.id, q);
+    // Answered in the terminal (Claude stops the hook) or given up: the question goes.
+    sock.once('close', () => {
+      if (this.questions.get(q.id) !== q) return;
+      this.questions.delete(q.id);
+      this.emitSessions();
     });
+    this.emitSessions();
+  }
+
+  // The island's answer: allow | always | deny. False when the question is gone.
+  answer(id, answer) {
+    const q = this.questions.get(id);
+    if (!q || !ANSWERS.has(answer)) return false;
+    this.questions.delete(id);
+    try { q.sock.end(JSON.stringify({ id, answer }) + '\n'); } catch { /* closed meanwhile */ }
+    this.log('activity: answered', answer, 'for', this.label(this.sessions.get(q.session) || { project: '?', num: 1 }));
+    this.emitSessions();
+    return true;
+  }
+
+  // Claude moved on in that session or agent: whatever it asked was answered elsewhere.
+  dropQuestions(session, agentId) {
+    let changed = false;
+    for (const q of this.questions.values()) {
+      if (q.session !== session || q.agentId !== agentId) continue;
+      this.questions.delete(q.id);
+      q.sock.destroy();
+      changed = true;
+    }
+    return changed;
+  }
+
+  // Oldest first, without sockets.
+  questionList() {
+    return [...this.questions.values()].sort((a, b) => a.at - b.at).map((q) => ({
+      id: q.id, session: q.session, label: this.sessions.has(q.session) ? this.label(this.sessions.get(q.session)) : 'Claude',
+      agentId: q.agentId, agent: q.agent, tool: q.tool, act: q.act, desc: q.desc, always: q.always, at: q.at,
+    }));
+  }
+
+  // ---- plan usage ----------------------------------------------------------------
+
+  onUsage(m, now) {
+    const win = (w) => {
+      if (!w || typeof w !== 'object' || !Number.isFinite(w.p) || w.p < 0 || w.p > 150) return null;
+      // Reset time in Unix seconds, within the next ~8 days
+      if (!Number.isFinite(w.r) || w.r * 1000 < now - 60000 || w.r * 1000 > now + 8 * 86400000) return null;
+      return { p: Math.round(w.p * 10) / 10, r: Math.round(w.r) };
+    };
+    const next = { five: win(m.five), week: win(m.week), at: now };
+    const same = this.usage && JSON.stringify([this.usage.five, this.usage.week]) === JSON.stringify([next.five, next.week]);
+    this.usage = next;
+    if (!same) this.emitSessions();
+  }
+
+  // Windows past their reset time drop out; null when nothing is left.
+  usageInfo(now = Date.now()) {
+    if (!this.usage) return null;
+    const live = (w) => (w && w.r * 1000 > now ? w : null);
+    const five = live(this.usage.five), week = live(this.usage.week);
+    return five || week ? { five, week } : null;
   }
 
   session(e) {
@@ -199,6 +292,8 @@ class Hub extends EventEmitter {
     s.lastEventAt = Math.max(s.lastEventAt, e.t); // subagents' events too: a session busy in them is not idle
     if (e.pid) s.pid = e.pid;
     if (e.hwnd) s.hwnd = e.hwnd;
+    // (A subagent reporting back is not Claude moving on from a question.)
+    if (MOVED_ON.has(e.event) && !e.notif) this.dropQuestions(s.id, e.agentId);
     if (e.agentId) this.onAgentEvent(s, e);
     else this.onMainEvent(s, e);
     this.log('activity', e.event, e.agentId ? `agent ${e.agent || e.agentId}` : '', e.ntype || e.tool || '',

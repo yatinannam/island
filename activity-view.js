@@ -18,6 +18,36 @@
   const IDLE_MS = 2 * 60 * 1000; // working, but no news for this long: probably stopped with Esc
 
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+
+  // A permission question in words: "asks to run" and the chip's prefix ("$ git push").
+  const VERBS = {
+    Bash: ['asks to run', '$'], PowerShell: ['asks to run', '>'],
+    Edit: ['asks to edit', 'Edit'], MultiEdit: ['asks to edit', 'Edit'], NotebookEdit: ['asks to edit', 'Edit'],
+    Write: ['asks to write', 'Write'], WebFetch: ['asks to open', 'Fetch'], WebSearch: ['asks to search', 'Search'],
+  };
+  const verbs = (tool) => VERBS[tool] || [`asks to use ${tool || 'a tool'}`, tool || ''];
+  const asker = (q) => q.label + (q.agentId ? ` › ${q.agent || 'agent'}` : '');
+  function fillCmd(node, q) {
+    node.replaceChildren(el('span', 'verb', verbs(q.tool)[1]), document.createTextNode(q.act || q.tool));
+    node.title = (q.desc ? q.desc + '\n' : '') + (q.act || '');
+  }
+  function askButtons(q, onAnswer) {
+    const row = el('div', 'ask-btns');
+    for (const [a, cls, label] of [['deny', '', 'Deny'], ['always', 'always', 'Always allow'], ['allow', 'allow', 'Allow']]) {
+      if (a === 'always' && !q.always) continue; // Claude offered no "don't ask again" for this one
+      const b = el('button', cls, label);
+      if (a === 'always') b.title = `Always allow: ${q.always}`;
+      b.addEventListener('click', (e) => { e.stopPropagation(); onAnswer(a); });
+      row.append(b);
+    }
+    return row;
+  }
 
   function dur(ms) {
     const s = Math.max(0, Math.round(ms / 1000));
@@ -89,24 +119,86 @@
   // ---- peek pill -----------------------------------------------------------------
 
   let peekData = null;
+  // A permission peek walks through the waiting questions, oldest first:
+  // answered so far in this peek (for "2 of 3"), and the answer's result,
+  // shown in the pill for a second (kept when nothing else waits).
+  let answeredInPeek = 0;
+  let result = null; // { until, keep }
+  let resultTimer = 0;
+
+  function renderPeek() {
+    const p = peekData;
+    if (!p) {
+      body.classList.remove('peek', 'ask');
+      answeredInPeek = 0;
+      result = null;
+      return;
+    }
+    const showingResult = result && (result.keep || Date.now() < result.until);
+    const q = p.kind === 'permission' && !showingResult ? (activity.questions || [])[0] : null;
+    if (q) {
+      fillAsk(q);
+      body.classList.add('ask');
+    } else {
+      body.classList.remove('ask');
+      if (!showingResult) {
+        const parts = peekParts(p);
+        $('pillIcon').innerHTML = parts.icon;
+        $('pillLabel').textContent = p.label;
+        $('pillStatus').textContent = parts.status;
+        $('pillDetail').textContent = parts.detail;
+      }
+    }
+    body.classList.add('peek');
+  }
+
+  function fillAsk(q) {
+    const top = $('askTop');
+    top.innerHTML = ICONS.warn;
+    top.append(el('b', '', q.label));
+    if (q.agentId) top.append(el('span', 'agent', `› ${q.agent || 'agent'}`));
+    top.append(el('span', 'what', verbs(q.tool)[0]));
+    const total = answeredInPeek + activity.questions.length;
+    if (total > 1) top.append(el('span', 'count', `${answeredInPeek + 1} of ${total}`));
+    const term = el('button', 'term', 'Terminal ↗');
+    term.title = 'Answer in its terminal';
+    term.addEventListener('click', () => window.island.peekClick(q.session));
+    top.append(term);
+    fillCmd($('askCmd'), q);
+    $('askbox').querySelector('.ask-btns').replaceWith(askButtons(q, (a) => answerFromPeek(q, a)));
+  }
+
+  function answerFromPeek(q, a) {
+    window.island.activityAnswer(q.id, a);
+    answeredInPeek++;
+    activity.questions = activity.questions.filter((x) => x.id !== q.id); // main confirms a moment later
+    $('pillIcon').innerHTML = a === 'deny' ? ICONS.err : ICONS.ok;
+    $('pillLabel').textContent = asker(q);
+    $('pillStatus').textContent = a === 'deny' ? 'Denied' : a === 'always' ? 'Always allowed' : 'Allowed';
+    $('pillDetail').textContent = a === 'always' ? q.always : '';
+    // The next question after a second; with none left the result stays until Claude moves on.
+    result = { until: Date.now() + 1000, keep: false };
+    clearTimeout(resultTimer);
+    resultTimer = setTimeout(() => {
+      if (result && !activity.questions.length) result.keep = true;
+      else result = null;
+      renderPeek();
+      kick();
+    }, 1000);
+    renderPeek();
+    kick();
+  }
 
   window.island.onPeek((p) => {
+    const was = peekData;
     peekData = p;
-    if (p) {
-      const parts = peekParts(p);
-      $('pillIcon').innerHTML = parts.icon;
-      $('pillLabel').textContent = p.label;
-      $('pillStatus').textContent = parts.status;
-      $('pillDetail').textContent = parts.detail;
-      body.classList.add('peek');
-      if (p.chime) chime(p.kind);
-    } else {
-      body.classList.remove('peek');
+    if (!p || !was || was.key !== p.key) { answeredInPeek = 0; result = null; }
+    renderPeek();
+    if (p && p.chime) chime(p.kind);
+    if (!p && !body.classList.contains('open')) {
       // Same as closing: keep the glass capture briefly, then stop it.
-      if (!body.classList.contains('open')) {
-        clearTimeout(stopTimer);
-        stopTimer = setTimeout(stopCapture, 4000);
-      }
+      clearTimeout(stopTimer);
+      stopTimer = setTimeout(stopCapture, 4000);
     }
     kick();
   });
@@ -132,7 +224,8 @@
 
   // ---- Activity page ------------------------------------------------------------------
 
-  let activity = { connected: 'off', sessions: [] };
+  let activity = { connected: 'off', sessions: [], questions: [], usage: null, usagePos: 'bottom' };
+  let openQ = null; // the question unfolded on the page (default: the oldest)
 
   // The session row. L: its agent lines (activity-rows.js).
   function rowParts(s, L) {
@@ -186,28 +279,106 @@
   // Keys: session id; `a:<session>:<agent>` for agent lines; `m:<session>` for "+N more".
   const rows = new Map(); // key -> { row, shape, icon }
 
+  // A row with a waiting question unfolds it on click (the go arrow still
+  // jumps to the terminal); others go to the session's terminal.
+  function unfold(q) {
+    openQ = q.id;
+    renderActivity();
+  }
+
   // Agent lines and the more line: no buttons; a click goes to the session's terminal.
-  function buildSubRow(s, more) {
+  function buildSubRow(s, more, q) {
     const row = document.createElement('div');
-    row.className = 'act-row sub' + (more ? ' more' : '') + (s.canJump ? ' jump' : '');
-    row.title = s.canJump ? 'Go to its terminal' : '';
+    row.className = 'act-row sub' + (more ? ' more' : '') + (s.canJump ? ' jump' : '') + (q ? ' asking' : '');
+    row.title = q ? 'Show what it asks' : s.canJump ? 'Go to its terminal' : '';
     row.innerHTML = '<span class="tree"></span><span class="i"></span><span class="name"></span><span class="what"></span><span class="when"></span>';
-    row.addEventListener('click', () => { if (s.canJump) window.island.activityJump(s.id); });
+    row.addEventListener('click', () => {
+      if (q) unfold(q);
+      else if (s.canJump) window.island.activityJump(s.id);
+    });
     return row;
   }
 
-  function buildRow(s) {
+  function buildRow(s, q) {
     const row = document.createElement('div');
-    row.className = 'act-row' + (s.canJump ? ' jump' : '');
-    row.title = s.canJump ? 'Go to its terminal' : '';
+    row.className = 'act-row' + (s.canJump ? ' jump' : '') + (q ? ' asking' : '');
+    row.title = q ? 'Show what it asks' : s.canJump ? 'Go to its terminal' : '';
     row.innerHTML = '<span class="i"></span><span class="name"></span><span class="what"></span><span class="when"></span>'
       + (s.canJump ? `<button class="go" title="Go to its terminal">${GO}</button>` : '')
       + `<button class="x" title="Remove from the list">${X}</button>`;
     row.addEventListener('click', (e) => {
       if (e.target.closest('.x')) window.island.activityDismiss(s.id);
+      else if (e.target.closest('.go')) window.island.activityJump(s.id);
+      else if (q) unfold(q);
       else if (s.canJump) window.island.activityJump(s.id);
     });
     return row;
+  }
+
+  // The unfolded question under its row: what Claude wants to do and the answers.
+  function buildAsk(q) {
+    const box = el('div', 'act-ask' + (q.agentId ? ' sub' : ''));
+    const cmd = el('div', 'ask-cmd');
+    fillCmd(cmd, q);
+    box.append(cmd, askButtons(q, (a) => {
+      window.island.activityAnswer(q.id, a);
+      activity.questions = activity.questions.filter((x) => x.id !== q.id); // main confirms a moment later
+      openQ = null;
+      renderActivity();
+    }));
+    return box;
+  }
+
+  // ---- plan usage (5-hour and weekly limits) ------------------------------------------------
+
+  function resetText(r) {
+    const d = new Date(r * 1000);
+    const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return d - Date.now() < 20 * 3600 * 1000 ? time : `${d.toLocaleDateString([], { weekday: 'short' })} ${time}`;
+  }
+
+  function meter(label, w) {
+    const m = el('span', 'meter' + (w.p >= 80 ? ' high' : ''));
+    const bar = el('span', 'bar');
+    const fill = el('i');
+    fill.style.setProperty('--p', Math.min(100, w.p) + '%');
+    bar.append(fill);
+    m.append(el('span', 'k', label), bar, el('span', 'v', Math.round(w.p) + '%'));
+    return m;
+  }
+
+  let usageKey = '';
+  function renderUsage() {
+    const u = activity.connected !== 'off' ? activity.usage : null;
+    const pos = activity.usagePos === 'header' ? 'header' : 'bottom';
+    const foot = $('actUsage'), head = $('actUsageHead');
+    const key = JSON.stringify([u, pos, new Date().getMinutes()]);
+    if (key === usageKey) return;
+    usageKey = key;
+    foot.replaceChildren();
+    head.replaceChildren();
+    foot.hidden = !(u && pos === 'bottom');
+    head.hidden = !(u && pos === 'header');
+    $('act').classList.toggle('usage-foot', !foot.hidden);
+    if (!u) return;
+    const target = pos === 'bottom' ? foot : head;
+    const short = pos === 'header';
+    for (const [w, name, shortName, limitName] of [[u.five, '5-hour', '5h', '5-hour limit'], [u.week, 'Week', 'Wk', 'Weekly limit']]) {
+      if (!w) continue;
+      if (w.p >= 100) {
+        const lim = el('span', 'ulimit', short ? `Limit · ${resetText(w.r)}` : `${limitName} reached `);
+        if (!short) lim.append(el('span', '', `· back at ${resetText(w.r)}`));
+        target.append(lim);
+      } else target.append(meter(short ? shortName : name, w));
+    }
+    const tip = el('div', 'utip');
+    for (const [w, name] of [[u.five, '5-hour'], [u.week, 'Week']]) {
+      if (!w) continue;
+      const line = el('div');
+      line.append(el('span', '', `${name}  `), document.createTextNode(`${Math.round(Math.min(w.p, 100))}% used · resets ${resetText(w.r)}`));
+      tip.append(line);
+    }
+    target.append(tip);
   }
 
   // Fill a row in place: icon, then texts (only what changed).
@@ -237,23 +408,40 @@
     const order = [];
     const keys = new Set();
     let working = 0, needs = 0, agents = 0;
+    // Waiting permission questions by session|agent; one is unfolded (the oldest unless picked).
+    const questions = activity.questions || [];
+    const asks = new Map();
+    for (const q of questions) if (!asks.has(`${q.session}|${q.agentId}`)) asks.set(`${q.session}|${q.agentId}`, q);
+    if (!questions.some((q) => q.id === openQ)) openQ = questions.length ? questions[0].id : null;
+    const withAsk = (q, row, key) => {
+      row.classList.toggle('unfolded', !!q && q.id === openQ);
+      if (!q || q.id !== openQ) return;
+      const ak = `q:${q.id}`;
+      const qr = rowFor(ak, key, () => buildAsk(q));
+      order.push(qr.row);
+      keys.add(ak);
+    };
     for (const s of sessions) {
       const L = agentLines(s.agents, now);
       const busy = s.state === 'working' || s.state === 'waiting';
       if (busy && now - s.lastEventAt <= IDLE_MS && !(s.state === 'waiting' && !L.running && L.idle)) working++;
       if (s.state === 'needs') needs++;
       agents += L.running;
-      const r = rowFor(s.id, `${s.canJump}|${s.state}`, () => buildRow(s));
+      const sq = asks.get(`${s.id}|`);
+      const r = rowFor(s.id, `${s.canJump}|${s.state}|${sq ? sq.id : ''}`, () => buildRow(s, sq));
       fill(r, rowParts(s, L), s.label);
       order.push(r.row);
       keys.add(s.id);
+      withAsk(sq, r.row, 'ask');
       L.shown.forEach((a, i) => {
         const key = `a:${s.id}:${a.id}`;
-        const ar = rowFor(key, `${s.canJump}`, () => buildSubRow(s, false));
+        const aq = asks.get(`${s.id}|${a.id}`);
+        const ar = rowFor(key, `${s.canJump}|${aq ? aq.id : ''}`, () => buildSubRow(s, false, aq));
         ar.row.classList.toggle('last', i === L.shown.length - 1 && !L.hidden);
         fill(ar, agentParts(a), a.label);
         order.push(ar.row);
         keys.add(key);
+        withAsk(aq, ar.row, 'ask');
       });
       if (L.hidden) {
         const key = `m:${s.id}`;
@@ -282,11 +470,14 @@
     pager.setCount(on ? 3 : 2);
     activityBadge = on ? { n: working + needs, warn: needs > 0 } : { n: 0, warn: false };
     renderDots();
+    renderUsage();
   }
 
   window.island.onActivity((a) => {
     activity = a && Array.isArray(a.sessions) ? a : { connected: 'off', sessions: [] };
+    if (!Array.isArray(activity.questions)) activity.questions = [];
     renderActivity();
+    if (peekData) { renderPeek(); kick(); } // a question answered in the terminal, or a new one
   });
 
   // Elapsed times tick while the Activity page is in view.
@@ -296,6 +487,7 @@
 
   window.island.snapshot().then((snap) => {
     if (snap.activity) activity = snap.activity;
+    if (!Array.isArray(activity.questions)) activity.questions = [];
     renderActivity();
   });
 })();

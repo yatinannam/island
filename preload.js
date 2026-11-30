@@ -41,4 +41,5 @@ contextBridge.exposeInMainWorld('island', {
   peekDismiss: (id) => ipcRenderer.send('peek-dismiss', String(id)),
   activityJump: (id) => ipcRenderer.send('activity-jump', String(id)),
   activityDismiss: (id) => ipcRenderer.send('activity-dismiss', String(id)),
+  activityAnswer: (id, answer) => ipcRenderer.send('activity-answer', String(id), String(answer)), // allow | always | deny
 });

@@ -13,6 +13,7 @@ const DEFAULTS = {
   autoUpdate: true,     // check GitHub for new versions and install them when the PC is idle
   privacyDot: true,     // green/orange dot on the island while an app uses the camera or mic
   privacyClosed: false, // also show it in a small notch while the island is closed
+  claudeUsagePos: 'bottom', // Claude plan usage on the Claude Code page: 'bottom' line or 'header'
   trayPromotedGuids: [],  // internal: tray icons (one per exe path) already moved out of the ^ overflow once
 };
 
@@ -31,6 +32,7 @@ function clean(raw) {
   if (typeof raw.autoUpdate === 'boolean') out.autoUpdate = raw.autoUpdate;
   if (typeof raw.privacyDot === 'boolean') out.privacyDot = raw.privacyDot;
   if (typeof raw.privacyClosed === 'boolean') out.privacyClosed = raw.privacyClosed;
+  if (raw.claudeUsagePos === 'bottom' || raw.claudeUsagePos === 'header') out.claudeUsagePos = raw.claudeUsagePos;
   if (Array.isArray(raw.trayPromotedGuids)) {
     out.trayPromotedGuids = raw.trayPromotedGuids.filter((g) => typeof g === 'string').slice(-10);
   }

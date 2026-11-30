@@ -14,6 +14,10 @@
     /* Live-activity peek pill: must match PEEK_W / PEEK_H in main.js */
     --pw: 300px;
     --ph: 40px;
+    /* A permission peek with Allow / Deny: must match ASK_W / ASK_H in main.js */
+    --aw: 360px;
+    --ah: 118px;
+    --on-fill: rgba(0, 0, 0, 0.88);
     --r: 32px;    /* bottom corner radius when open; must match R in the script */
     --accent: #a9b8ff;
     /* Overwritten by the spring generator below */
@@ -43,6 +47,7 @@
     --mic: #ff9f0a;
   }
   body.light {
+    --on-fill: #fff;
     --cam: #248a3d;
     --mic: #c93400;
     --ok: #28a745;
@@ -100,6 +105,7 @@
     transition-duration: var(--dur-open);
     transition-timing-function: var(--ease-open);
   }
+  .peek.ask .island { width: var(--aw); height: var(--ah); }
   .open .island {
     width: var(--w); height: var(--h);
     transition-duration: var(--dur-open);
@@ -389,6 +395,44 @@
   .pill-status { flex: none; color: var(--label-2); }
   .pill-detail { flex: none; margin-left: auto; padding-left: 4px; color: var(--label-3); font-variant-numeric: tabular-nums; }
   .pill-x { display: none; flex: none; width: 22px; height: 22px; margin: 0 -6px 0 auto; color: var(--label-2); }
+  /* A permission peek: who asks, what (mono chip), and Deny / Always allow / Allow.
+     The pill hides while it shows; the answer's result shows in the pill. */
+  .askbox {
+    position: absolute; top: 0; left: 50%; width: var(--aw); height: var(--ah); transform: translateX(-50%);
+    padding: 0 16px; box-sizing: border-box; display: flex; flex-direction: column;
+    opacity: 0; filter: blur(4px); pointer-events: none;
+    transition: opacity 110ms ease, filter 110ms ease;
+  }
+  .peek.ask:not(.open) .askbox { opacity: 1; filter: none; pointer-events: auto; transition: opacity 200ms ease 90ms, filter 200ms ease 90ms; }
+  .peek.ask:not(.open) .pill { opacity: 0; pointer-events: none; }
+  .ask-top { display: flex; align-items: center; gap: 6px; height: 36px; font-size: 12.5px; white-space: nowrap; min-width: 0; }
+  .ask-top b { flex: none; font-weight: 600; }
+  .ask-top .agent { flex: none; }
+  .ask-top .what { min-width: 0; color: var(--label-2); overflow: hidden; text-overflow: ellipsis; }
+  .ask-top .count { flex: none; margin-left: auto; color: var(--label-3); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .ask-top .term { flex: none; width: auto; height: 22px; padding: 0 6px; margin-right: -6px; border-radius: 6px; font-size: 11.5px; color: var(--label-3); }
+  .ask-top .what + .term { margin-left: auto; }
+  .ask-top .term:hover { color: var(--label); background: var(--hover); }
+  .ask-cmd {
+    font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; font-size: 11.5px;
+    background: var(--hover); border-radius: 8px; padding: 5px 9px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .ask-cmd .verb { color: var(--label-3); margin-right: 6px; }
+  .ask-btns { display: flex; justify-content: flex-end; gap: 6px; margin-top: 9px; }
+  .ask-btns button { width: auto; height: 26px; padding: 0 12px; border-radius: 13px; font-size: 12px; font-weight: 600; background: var(--hover); }
+  .ask-btns button:hover { background: var(--press); }
+  .ask-btns .allow { background: var(--fill); color: var(--on-fill); }
+  .ask-btns .allow:hover { background: var(--fill); filter: brightness(1.08); }
+  .ask-btns .always { font-weight: 500; color: var(--label-2); background: transparent; }
+  .ask-btns .always:hover { color: var(--label); background: var(--hover); }
+  /* The same question unfolded under its row on the Claude Code page */
+  .act-ask { margin: 1px 6px 6px 32px; }
+  .act-ask.sub { margin-left: 47px; }
+  .act-ask .ask-btns { margin-top: 6px; }
+  .act-ask .ask-btns button { height: 24px; border-radius: 12px; padding: 0 11px; }
+  .act-row.asking { cursor: pointer; }
+  .act-row.unfolded { background: rgba(255, 159, 10, 0.09); }
   .pill-x svg, .act-row button svg { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
   .pill:hover .pill-detail { display: none; }
   .pill:hover .pill-x { display: grid; }
@@ -410,9 +454,40 @@
   /* Activity page: one row per Claude Code session */
   .act { position: relative; height: 100%; }
   .act-head { display: flex; align-items: center; gap: 6px; height: 26px; margin-top: -2px; }
-  .act-head strong { font-size: 13.5px; font-weight: 600; }
-  .act-head span { flex: 1; font-size: 12px; color: var(--label-3); }
+  /* "Claude Code" never wraps or shrinks; only the summary shortens with "…" */
+  .act-head { white-space: nowrap; }
+  .act-head strong { flex: none; font-size: 13.5px; font-weight: 600; }
+  .act-head .sum { flex: 1; min-width: 0; font-size: 12px; color: var(--label-3); overflow: hidden; text-overflow: ellipsis; }
   .act-list { position: absolute; left: -10px; right: -10px; top: 28px; bottom: 4px; overflow-y: auto; scrollbar-width: none; }
+  /* Claude plan usage (5-hour and weekly limits): a quiet line at the bottom, or short meters in the header */
+  .act-usage {
+    position: absolute; left: 0; right: 0; bottom: 10px; height: 16px;
+    display: flex; align-items: center; gap: 16px; font-size: 11.5px; white-space: nowrap;
+  }
+  .act.usage-foot .act-list { bottom: 26px; }
+  .act-uhead { flex: none; display: flex; align-items: center; gap: 10px; font-size: 11.5px; position: relative; }
+  .act-usage[hidden], .act-uhead[hidden] { display: none; }
+  .meter { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--label-2); font-variant-numeric: tabular-nums; }
+  .act-usage .meter { flex: 1; }
+  .meter .k { flex: none; color: var(--label-3); }
+  .meter .bar { flex: 1; min-width: 20px; height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
+  .act-uhead .meter .bar { flex: none; width: 22px; }
+  .meter .bar i { display: block; height: 100%; width: var(--p, 0%); border-radius: 2px; background: var(--fill); }
+  .meter .v { flex: none; }
+  .meter.high { color: var(--warn); }
+  .meter.high .bar i { background: var(--warn); }
+  .ulimit { flex: 1; min-width: 0; color: var(--err); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .ulimit span { color: var(--label-2); font-weight: 400; }
+  .act-uhead .ulimit { flex: none; }
+  .utip {
+    position: absolute; right: 0; padding: 6px 9px; border-radius: 8px; background: var(--banner);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); font-size: 11.5px; line-height: 17px; color: var(--label);
+    opacity: 0; transform: translateY(2px); transition: opacity 120ms ease, transform 120ms ease; pointer-events: none; z-index: 3;
+  }
+  .utip span { color: var(--label-2); }
+  .act-usage .utip { bottom: 20px; }
+  .act-uhead .utip { top: 20px; }
+  .act-usage:hover .utip, .act-uhead:hover .utip { opacity: 1; transform: none; transition-delay: 120ms; }
   .act-list::-webkit-scrollbar { display: none; }
   .act-row { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px 0 10px; border-radius: 9px; font-size: 12.5px; white-space: nowrap; }
   .act-row:hover { background: var(--hover); }
@@ -516,9 +591,10 @@
         </section>
         <section class="pg away" id="pgActivity">
         <div class="act" id="act">
-          <div class="act-head"><strong>Claude Code</strong><span id="actSummary"></span></div>
+          <div class="act-head"><strong>Claude Code</strong><span class="sum" id="actSummary"></span><span class="act-uhead" id="actUsageHead" hidden></span></div>
           <div class="act-list" id="actList"></div>
           <div class="act-empty" id="actEmpty"></div>
+          <div class="act-usage" id="actUsage" hidden></div>
         </div>
         </section>
         </div>
@@ -529,6 +605,15 @@
         <span class="pill-status" id="pillStatus"></span>
         <span class="pill-detail" id="pillDetail"></span>
         <button class="pill-x" id="pillX" title="Dismiss"><svg viewBox="0 0 10 10"><path d="M2 2l6 6M8 2 2 8"/></svg></button>
+      </div>
+      <div class="askbox" id="askbox">
+        <div class="ask-top" id="askTop"></div>
+        <div class="ask-cmd" id="askCmd"></div>
+        <div class="ask-btns">
+          <button data-a="deny">Deny</button>
+          <button class="always" data-a="always">Always allow</button>
+          <button class="allow" data-a="allow">Allow</button>
+        </div>
       </div>
     </div>
   </div>

@@ -258,3 +258,87 @@ test('the finished peek carries how many agents the task used', () => {
 });
 
 module.exports = { makeHub };
+
+// ---- permission questions (islandctl ask) and plan usage ---------------------------
+
+// A socket stand-in: records what the hub writes, fires 'close' like net.Socket.
+function fakeSock() {
+  const { EventEmitter } = require('events');
+  const s = new EventEmitter();
+  s.written = [];
+  s.closed = false;
+  s.end = (data) => { if (data) s.written.push(data); s.closed = true; s.emit('close'); };
+  s.destroy = () => { s.closed = true; s.emit('close'); };
+  return s;
+}
+const askLine = (extra = {}) => JSON.stringify({
+  v: 1, src: 'claude', event: 'PermissionRequest', session: 's1', cwd: 'C:\\work\\island', tool: 'Bash', t: Date.now(),
+  ask: '0123456789abcdef', act: 'git push origin main', desc: 'Push', always: 'Bash(git push:*)', ...extra,
+});
+
+test('an ask line becomes a question; answering writes the reply and closes', () => {
+  const { hub } = makeHub();
+  hub.server = {};
+  const sock = fakeSock();
+  hub.onLine(askLine(), sock);
+  const list = hub.questionList();
+  assert.strictEqual(list.length, 1);
+  assert.deepStrictEqual(
+    (({ id, label, tool, act, desc, always }) => ({ id, label, tool, act, desc, always }))(list[0]),
+    { id: '0123456789abcdef', label: 'island', tool: 'Bash', act: 'git push origin main', desc: 'Push', always: 'Bash(git push:*)' },
+  );
+  assert.ok(!list[0].sock, 'no socket in the list');
+  assert.strictEqual(hub.answer('0123456789abcdef', 'maybe'), false);
+  assert.strictEqual(hub.answer('0123456789abcdef', 'always'), true);
+  assert.deepStrictEqual(JSON.parse(sock.written[0]), { id: '0123456789abcdef', answer: 'always' });
+  assert.ok(sock.closed);
+  assert.strictEqual(hub.questionList().length, 0);
+  assert.strictEqual(hub.answer('0123456789abcdef', 'allow'), false, 'answered once');
+});
+
+test('a question goes when its connection closes (answered in the terminal)', () => {
+  const { hub } = makeHub();
+  hub.server = {};
+  const sock = fakeSock();
+  hub.onLine(askLine(), sock);
+  sock.emit('close');
+  assert.strictEqual(hub.questionList().length, 0);
+});
+
+test('Claude moving on drops that session or agent\'s questions only', () => {
+  const { hub } = makeHub();
+  hub.server = {};
+  const main = fakeSock(), agent = fakeSock(), other = fakeSock();
+  hub.onLine(askLine({ ask: 'aaaaaaaaaaaaaaaa' }), main);
+  hub.onLine(askLine({ ask: 'bbbbbbbbbbbbbbbb', agentId: 'af44e017436eb004e', agent: 'Explore' }), agent);
+  hub.onLine(askLine({ ask: 'cccccccccccccccc', session: 's2' }), other);
+  assert.strictEqual(hub.questionList().length, 3);
+  // A subagent reporting back is not an answer
+  hub.onLine(JSON.stringify({ v: 1, src: 'claude', event: 'UserPromptSubmit', session: 's1', notif: 1, t: Date.now() }));
+  assert.strictEqual(hub.questionList().length, 3);
+  hub.onLine(JSON.stringify({ v: 1, src: 'claude', event: 'PostToolUse', session: 's1', tool: 'Bash', t: Date.now() }));
+  assert.deepStrictEqual(hub.questionList().map((q) => q.id), ['bbbbbbbbbbbbbbbb', 'cccccccccccccccc']);
+  assert.ok(main.closed && !main.written.length, 'closed without a reply');
+  hub.onLine(JSON.stringify({ v: 1, src: 'claude', event: 'PostToolUse', session: 's1', agentId: 'af44e017436eb004e', t: Date.now() }));
+  assert.deepStrictEqual(hub.questionList().map((q) => q.id), ['cccccccccccccccc']);
+});
+
+test('ask lines without a valid id or socket are only events', () => {
+  const { hub } = makeHub();
+  hub.server = {};
+  hub.onLine(askLine({ ask: 'NOT-HEX' }), fakeSock());
+  hub.onLine(askLine());
+  assert.strictEqual(hub.questionList().length, 0);
+});
+
+test('usage keeps valid windows and drops them after they reset', () => {
+  const { hub } = makeHub();
+  hub.server = {};
+  const now = Date.now();
+  const inS = (min) => Math.round((now + min * 60000) / 1000);
+  hub.onLine(JSON.stringify({ v: 1, src: 'claude', event: 'Usage', session: 's1', five: { p: 42.04, r: inS(90) }, week: { p: 18, r: inS(3000) }, t: now }));
+  assert.deepStrictEqual(hub.usageInfo(now), { five: { p: 42, r: inS(90) }, week: { p: 18, r: inS(3000) } });
+  assert.strictEqual(hub.usageInfo(now + 91 * 60000).five, null, 'the 5-hour window reset');
+  hub.onLine(JSON.stringify({ v: 1, src: 'claude', event: 'Usage', session: 's1', five: { p: 'x', r: inS(90) }, week: { p: 500, r: inS(10) }, t: now }));
+  assert.strictEqual(hub.usageInfo(now), null, 'bad values are dropped');
+});

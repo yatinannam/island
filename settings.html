@@ -265,6 +265,16 @@
         <span class="state" id="claudeSoundState"></span>
         <button class="switch" id="claudeSound" role="switch" aria-label="Claude Code sounds"></button>
       </div>
+      <div class="row" id="claudeUsageRow">
+        <div class="text">
+          <div>Usage</div>
+          <div class="desc">Where your 5-hour and weekly limits show on the Claude Code page.</div>
+        </div>
+        <div class="seg" id="usagePos">
+          <button data-pos="bottom">Bottom</button>
+          <button data-pos="header">Header</button>
+        </div>
+      </div>
     </div>
 
     <h2>Updates</h2>
@@ -375,6 +385,12 @@
     setSwitch('claude', on);
     $('claudeRow').classList.toggle('disabled', on ? false : !c.available || !c.installed);
     $('claudeSoundRow').hidden = !on;
+    $('claudeUsageRow').hidden = !on;
+    for (const b of $('usagePos').children) {
+      const sel = b.dataset.pos === v.claudeUsagePos;
+      b.classList.toggle('on', sel);
+      b.setAttribute('aria-pressed', String(sel));
+    }
     $('claudeNote').textContent = c.error
       ? `Could not change Claude Code’s settings: ${c.error}`
       : c.status === 'on'
@@ -431,6 +447,9 @@
   }
   for (const b of $('bg').children) {
     b.addEventListener('click', () => window.settings.set({ glass: b.dataset.glass === 'true' }));
+  }
+  for (const b of $('usagePos').children) {
+    b.addEventListener('click', () => window.settings.set({ claudeUsagePos: b.dataset.pos }));
   }
   $('startup').addEventListener('click', () => {
     window.settings.action(state && state.startWithWindows ? 'start-with-windows-off' : 'start-with-windows-on');

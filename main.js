@@ -42,6 +42,8 @@ let shapeH = SHAPE_H;       // current island height, reported by the renderer
 // Live-activity peek pill. Must match --pw / --ph in island.html.
 const PEEK_W = 300;
 const PEEK_H = 40;
+const ASK_W = 360;   // must match --aw / --ah in island.html
+const ASK_H = 118;
 
 const HOT_W = 240;          // hot zone width, centered on the top edge
 const HOT_H = 3;            // px from the top edge that triggers
@@ -354,9 +356,15 @@ function closeIsland() {
 
 // ---- live-activity peeks ------------------------------------------------------
 
+// A permission peek carrying a question (with Allow / Deny) is bigger than the pill.
+function peekSize() {
+  return peek && peek.kind === 'permission' && hub.questions.size ? [ASK_W, ASK_H] : [PEEK_W, PEEK_H];
+}
+
 function peekRect(d) {
   const b = d.bounds;
-  return { x: b.x + (b.width - PEEK_W) / 2, y: b.y, width: PEEK_W, height: PEEK_H };
+  const [w, h] = peekSize();
+  return { x: b.x + (b.width - w) / 2, y: b.y, width: w, height: h };
 }
 
 function overPeek(p) {
@@ -385,7 +393,12 @@ function showPeek(p) {
 }
 
 function activityPayload() {
-  return { connected: claudeStatus, sessions: hub.list() };
+  return {
+    connected: claudeStatus, sessions: hub.list(),
+    // Permission prompts waiting for an answer from the island, oldest first,
+    // and plan usage from Claude Code's status line (shown at the page's bottom or in its header).
+    questions: hub.questionList(), usage: hub.usageInfo(), usagePos: settings.values.claudeUsagePos,
+  };
 }
 
 function sendActivity() {
@@ -908,6 +921,7 @@ ipcMain.on('settings-set', (_e, patch) => {
   if (updatesOn) autoCheck();
   applyConfig();
   if ('privacyDot' in patch || 'privacyClosed' in patch) sendPrivacy();
+  if ('claudeUsagePos' in patch) sendActivity();
 });
 
 ipcMain.on('settings-action', (_e, action) => {
@@ -955,6 +969,8 @@ ipcMain.on('peek-click', (_e, id) => hub.jump(String(id)));
 ipcMain.on('peek-dismiss', (_e, id) => hub.dismiss(String(id), false));
 ipcMain.on('activity-jump', (_e, id) => hub.jump(String(id)));
 ipcMain.on('activity-dismiss', (_e, id) => hub.dismiss(String(id), true));
+// Allow / Always allow / Deny for a permission prompt (validated by the hub).
+ipcMain.on('activity-answer', (_e, id, answer) => hub.answer(String(id), String(answer)));
 
 // Locked or asleep: peeks wait (the lock screen is another desktop anyway).
 let screenLocked = false;
