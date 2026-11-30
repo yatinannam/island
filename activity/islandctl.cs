@@ -11,6 +11,15 @@
 //                           the island is not running: it must never slow down or
 //                           break Claude Code.
 //   islandctl probe         Like hook, but prints the event instead of sending it.
+//   islandctl ask           Claude Code PermissionRequest hook, run synchronously:
+//                           sends the question to the island, waits on the same
+//                           connection for its answer and prints it as the hook's
+//                           decision. Prints nothing (Claude's own prompt stands)
+//                           when the island is not running or does not answer.
+//   islandctl status [--tee] Claude Code status line command: passes the plan's
+//                           usage (5-hour and weekly limits) to the island; with
+//                           --tee, writes its input to stdout unchanged for the
+//                           user's own status line command after it.
 //   islandctl state         Prints {"quns":N,"fg":H,"fgRoot":H}: the shell's
 //                           notification state (fullscreen app, presentation, quiet
 //                           time) and the foreground window.
@@ -23,9 +32,12 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Text;
+using System.Threading;
 
 static class IslandCtl {
   static int Main(string[] args) {
@@ -33,6 +45,8 @@ static class IslandCtl {
     try {
       if (cmd == "hook") Hook(false);
       else if (cmd == "probe") Hook(true);
+      else if (cmd == "ask") Ask();
+      else if (cmd == "status") Status(Array.IndexOf(args, "--tee") > 0);
       else if (cmd == "state") Print(State());
       else if (cmd == "focus" && args.Length > 1) Print(Focus(new IntPtr(long.Parse(args[1]))) ? "ok" : "failed");
       else if (cmd == "activate" && args.Length > 1) Print(Activate(args[1]));
@@ -59,14 +73,31 @@ static class IslandCtl {
   static void Hook(bool probe) {
     // Read all of stdin first (Claude Code writes the whole JSON, which can be
     // large for PostToolUse) and before touching consoles below.
-    string input;
-    using (var r = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false))) input = r.ReadToEnd();
-    var f = TopLevelStrings(input, Wanted);
+    string input = ReadInput();
+    uint claudePid;
+    string line = HookLine(input, TopLevelStrings(input, Wanted), null, out claudePid);
+    if (line == null) return;
+    if (probe) Print(line + "\n");
+    else Send(PipeName(), line, 900);
+  }
+
+  static string ReadInput() {
+    using (var r = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false))) return r.ReadToEnd();
+  }
+
+  static long NowMs() {
+    return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+  }
+
+  // The event line for the island, or null when the input is not a hook event.
+  // extra: more fields (each starting with a comma) added before pid/hwnd.
+  static string HookLine(string input, Dictionary<string, string> f, string extra, out uint claudePid) {
+    claudePid = 0;
     string evt = Get(f, "hook_event_name");
     string session = Get(f, "session_id");
-    if (evt.Length == 0 || session.Length == 0) return;
+    if (evt.Length == 0 || session.Length == 0) return null;
 
-    uint claudePid = ClaudePid();
+    claudePid = ClaudePid();
     IntPtr hwnd = claudePid != 0 ? TerminalWindow(claudePid) : IntPtr.Zero;
 
     var sb = new StringBuilder();
@@ -95,13 +126,231 @@ static class IslandCtl {
         sb.Append(']');
       }
     }
+    if (extra != null) sb.Append(extra);
     sb.Append(",\"pid\":").Append(claudePid);
     sb.Append(",\"hwnd\":").Append(hwnd.ToInt64());
-    sb.Append(",\"t\":").Append((long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds);
+    sb.Append(",\"t\":").Append(NowMs());
     sb.Append("}");
+    return sb.ToString();
+  }
 
-    if (probe) Print(sb.ToString() + "\n");
-    else Send(PipeName(), sb.ToString());
+  // ---- ask ---------------------------------------------------------------------
+
+  static void Ask() {
+    string input = ReadInput();
+    var f = TopLevelStrings(input, Wanted);
+    uint claudePid;
+    if (Get(f, "hook_event_name") != "PermissionRequest") {
+      // Not a permission question (a wrong hook entry): report it like hook does.
+      string plain = HookLine(input, f, null, out claudePid);
+      if (plain != null) Send(PipeName(), plain, 900);
+      return;
+    }
+
+    string toolInput = TopLevelRaw(input, "tool_input");
+    string suggestion = FirstItem(TopLevelRaw(input, "permission_suggestions"));
+    string always = AlwaysLabel(suggestion);
+    string id = NewId();
+    var extra = new StringBuilder();
+    extra.Append(",\"ask\":\"").Append(id).Append('"');
+    extra.Append(",\"act\":");
+    JsonString(extra, OneLine(What(Get(f, "tool_name"), toolInput)), 300);
+    extra.Append(",\"desc\":");
+    JsonString(extra, OneLine(toolInput == null ? "" : Get(TopLevelStrings(toolInput, new HashSet<string> { "description" }), "description")), 200);
+    extra.Append(",\"always\":");
+    JsonString(extra, always, 120);
+
+    string line = HookLine(input, f, extra.ToString(), out claudePid);
+    if (line == null) return;
+
+    IntPtr h = OpenPipe(PipeName(), GENERIC_READ | GENERIC_WRITE, 1000);
+    if (h == INVALID_HANDLE) return;
+    try {
+      if (!OwnServer(h)) return;
+      ExitWhenGone(claudePid);
+      byte[] data = Encoding.UTF8.GetBytes(line + "\n");
+      uint written;
+      if (!WriteFile(h, data, (uint)data.Length, out written, IntPtr.Zero)) return;
+      string decision = Decision(AwaitAnswer(h, id), always.Length > 0 ? suggestion : null);
+      if (decision != null) Print(decision);
+    } finally {
+      CloseHandle(h);
+    }
+  }
+
+  // What is asked, in the tool's own words: the command, the file, the URL.
+  static string What(string tool, string toolInput) {
+    if (toolInput == null) return "";
+    string key = null;
+    if (tool == "Bash") key = "command";
+    else if (tool == "Edit" || tool == "Write" || tool == "MultiEdit") key = "file_path";
+    else if (tool == "NotebookEdit") key = "notebook_path";
+    else if (tool == "WebFetch") key = "url";
+    else if (tool == "WebSearch") key = "query";
+    if (key == null) return FirstString(toolInput);
+    return Get(TopLevelStrings(toolInput, new HashSet<string> { key }), key);
+  }
+
+  // The label of the "always" answer, from Claude's first permission
+  // suggestion; empty when there is none the island can offer.
+  static string AlwaysLabel(string suggestion) {
+    if (suggestion == null) return "";
+    var t = TopLevelStrings(suggestion, new HashSet<string> { "type", "mode", "behavior" });
+    string type = Get(t, "type");
+    if (type == "addDirectories") return "this folder";
+    if (type == "setMode") return OneLine(Get(t, "mode"));
+    if (type != "addRules") return "";
+    string behavior = Get(t, "behavior");
+    if (behavior.Length > 0 && behavior != "allow") return "";
+    var parts = new List<string>();
+    var keys = new HashSet<string> { "toolName", "ruleContent" };
+    foreach (string rule in Items(TopLevelRaw(suggestion, "rules"), 20)) {
+      var r = TopLevelStrings(rule, keys);
+      string tool = Get(r, "toolName");
+      if (tool.Length == 0) continue;
+      string content = Get(r, "ruleContent");
+      parts.Add(content.Length > 0 ? tool + "(" + content + ")" : tool);
+    }
+    return OneLine(string.Join(", ", parts));
+  }
+
+  // The hook's decision JSON for the island's answer, or null (no decision).
+  // suggestion: the raw first permission suggestion, returned as is for "always".
+  static string Decision(string answer, string suggestion) {
+    const string head = "{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{";
+    if (answer == "always" && suggestion != null)
+      return head + "\"behavior\":\"allow\",\"updatedPermissions\":[" + suggestion + "]}}}";
+    if (answer == "allow" || answer == "always") return head + "\"behavior\":\"allow\"}}}";
+    if (answer == "deny") return head + "\"behavior\":\"deny\",\"message\":\"Denied from the island.\"}}}";
+    return null;
+  }
+
+  // Reads reply lines until one is {"id":<id>,"answer":...}; null when the
+  // island closes the connection first.
+  static string AwaitAnswer(IntPtr h, string id) {
+    var keys = new HashSet<string> { "id", "answer" };
+    var line = new MemoryStream();
+    byte[] buf = new byte[4096];
+    while (true) {
+      uint got;
+      if (!ReadFile(h, buf, (uint)buf.Length, out got, IntPtr.Zero)) return null;
+      for (int n = 0; n < got; n++) {
+        if (buf[n] != (byte)'\n') {
+          if (line.Length < 65536) line.WriteByte(buf[n]);
+          continue;
+        }
+        var r = TopLevelStrings(Encoding.UTF8.GetString(line.ToArray()), keys);
+        line.SetLength(0);
+        if (Get(r, "id") == id) return Get(r, "answer");
+      }
+    }
+  }
+
+  // The pipe's server must run as this Windows user: while the island is not
+  // running, another user could create the pipe name and answer for us.
+  static bool OwnServer(IntPtr pipe) {
+    uint pid;
+    if (!GetNamedPipeServerProcessId(pipe, out pid)) return false;
+    IntPtr p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+    if (p == IntPtr.Zero) return false;
+    try {
+      IntPtr token;
+      if (!OpenProcessToken(p, TOKEN_QUERY, out token)) return false;
+      try {
+        using (var server = new WindowsIdentity(token))
+        using (var me = WindowsIdentity.GetCurrent()) return server.User != null && server.User == me.User;
+      } finally {
+        CloseHandle(token);
+      }
+    } catch (Exception) {
+      return false;
+    } finally {
+      CloseHandle(p);
+    }
+  }
+
+  // Claude Code stops the hook when the question is answered in its terminal.
+  // Should Claude go away instead, stop too (the island then drops the
+  // question), and never outlive the hook's 600 s timeout.
+  static void ExitWhenGone(uint pid) {
+    var t = new Thread(() => {
+      IntPtr p = pid != 0 ? OpenProcess(SYNCHRONIZE, false, pid) : IntPtr.Zero;
+      if (p != IntPtr.Zero) WaitForSingleObject(p, 610000);
+      else Thread.Sleep(610000);
+      Environment.Exit(0);
+    });
+    t.IsBackground = true;
+    t.Start();
+  }
+
+  static string NewId() {
+    var b = new byte[8];
+    using (var rng = new System.Security.Cryptography.RNGCryptoServiceProvider()) rng.GetBytes(b);
+    var sb = new StringBuilder(16);
+    foreach (byte x in b) sb.Append(x.ToString("x2"));
+    return sb.ToString();
+  }
+
+  // Newlines and tabs as spaces (a CRLF as one), trimmed.
+  static string OneLine(string s) {
+    var sb = new StringBuilder(s.Length);
+    for (int n = 0; n < s.Length; n++) {
+      char c = s[n];
+      if (c == '\r' && n + 1 < s.Length && s[n + 1] == '\n') continue;
+      sb.Append(c == '\r' || c == '\n' || c == '\t' ? ' ' : c);
+    }
+    return sb.ToString().Trim();
+  }
+
+  // ---- status ------------------------------------------------------------------
+
+  static void Status(bool tee) {
+    byte[] input;
+    using (var ms = new MemoryStream()) {
+      Console.OpenStandardInput().CopyTo(ms);
+      input = ms.ToArray();
+    }
+    if (tee) {
+      try {
+        var o = Console.OpenStandardOutput();
+        o.Write(input, 0, input.Length);
+        o.Flush();
+      } catch (Exception) {
+      }
+      // End of input for the status line command after us now, not after the send.
+      CloseHandle(GetStdHandle(STD_OUTPUT_HANDLE));
+    }
+
+    string s = new UTF8Encoding(false).GetString(input);
+    if (s.Length > 0 && s[0] == '﻿') s = s.Substring(1);
+    int i = SkipWs(s, 0);
+    if (i >= s.Length || s[i] != '{') return;
+    var sb = new StringBuilder("{\"v\":1,\"src\":\"claude\",\"event\":\"Usage\"");
+    Field(sb, "session", Get(TopLevelStrings(s, new HashSet<string> { "session_id" }), "session_id"), 100);
+    string limits = TopLevelRaw(s, "rate_limits");
+    Window(sb, "five", limits, "five_hour");
+    Window(sb, "week", limits, "seven_day");
+    sb.Append(",\"t\":").Append(NowMs());
+    sb.Append('}');
+    Send(PipeName(), sb.ToString(), 300);
+  }
+
+  // ,"<name>":{"p":<percent used>,"r":<reset, Unix s>} when both are numbers.
+  static void Window(StringBuilder sb, string name, string limits, string key) {
+    if (limits == null) return;
+    string w = TopLevelRaw(limits, key);
+    if (w == null) return;
+    double p, r;
+    if (!Number(TopLevelRaw(w, "used_percentage"), out p) || !Number(TopLevelRaw(w, "resets_at"), out r)) return;
+    if (Math.Abs(r) > 1e12) return;
+    sb.Append(",\"").Append(name).Append("\":{\"p\":").Append(p.ToString("R", CultureInfo.InvariantCulture));
+    sb.Append(",\"r\":").Append(((long)Math.Round(r)).ToString(CultureInfo.InvariantCulture)).Append('}');
+  }
+
+  static bool Number(string raw, out double v) {
+    v = 0;
+    if (raw == null) return false;
+    return double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && !double.IsNaN(v) && !double.IsInfinity(v);
   }
 
   static string Get(Dictionary<string, string> d, string k) {
@@ -116,7 +365,8 @@ static class IslandCtl {
   }
 
   static void JsonString(StringBuilder sb, string value, int max) {
-    if (value.Length > max) value = value.Substring(0, max);
+    // Never cut between the two halves of a surrogate pair.
+    if (value.Length > max) value = value.Substring(0, char.IsHighSurrogate(value[max - 1]) ? max - 1 : max);
     sb.Append('"');
     foreach (char c in value) {
       if (c == '"') sb.Append("\\\"");
@@ -150,27 +400,37 @@ static class IslandCtl {
     return ids;
   }
 
-  // Same name the island listens on: per Windows user.
+  // Same name the island listens on: per Windows user. Tests point every
+  // command at their own pipe with ISLAND_PIPE (a pipe path, nothing else).
   static string PipeName() {
+    string test = Environment.GetEnvironmentVariable("ISLAND_PIPE");
+    if (!string.IsNullOrEmpty(test) && test.StartsWith(@"\\.\pipe\", StringComparison.OrdinalIgnoreCase)) return test;
     var sb = new StringBuilder();
     foreach (char c in Environment.UserName.ToLowerInvariant()) sb.Append(char.IsLetterOrDigit(c) && c < 128 ? c : '_');
     return @"\\.\pipe\island-" + sb.ToString();
   }
 
-  static void Send(string pipe, string line) {
+  static void Send(string pipe, string line, int timeoutMs) {
+    IntPtr h = OpenPipe(pipe, GENERIC_WRITE, timeoutMs);
+    if (h == INVALID_HANDLE) return;
     byte[] data = Encoding.UTF8.GetBytes(line + "\n");
-    for (int attempt = 0; attempt < 3; attempt++) {
-      IntPtr h = CreateFileW(pipe, GENERIC_WRITE, 0, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
-      if (h != INVALID_HANDLE) {
-        uint written;
-        WriteFile(h, data, (uint)data.Length, out written, IntPtr.Zero);
-        CloseHandle(h);
-        return;
-      }
+    uint written;
+    WriteFile(h, data, (uint)data.Length, out written, IntPtr.Zero);
+    CloseHandle(h);
+  }
+
+  // A client handle to the pipe, or INVALID_HANDLE.
+  static IntPtr OpenPipe(string pipe, uint access, int timeoutMs) {
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    while (true) {
+      IntPtr h = CreateFileW(pipe, access, 0, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
+      if (h != INVALID_HANDLE) return h;
       // Busy: every instance is taken for a moment, wait a little. Anything
       // else (no island running) is final.
-      if (Marshal.GetLastWin32Error() != ERROR_PIPE_BUSY) return;
-      WaitNamedPipeW(pipe, 300);
+      if (Marshal.GetLastWin32Error() != ERROR_PIPE_BUSY) return INVALID_HANDLE;
+      int left = timeoutMs - (int)clock.ElapsedMilliseconds;
+      if (left <= 0) return INVALID_HANDLE;
+      if (!WaitNamedPipeW(pipe, (uint)left)) Thread.Sleep(Math.Min(left, 20));
     }
   }
 
@@ -215,6 +475,55 @@ static class IslandCtl {
       if (end <= i) return null;
       i = end;
     }
+  }
+
+  // The first non-empty string value of an object's own keys, or "".
+  static string FirstString(string obj) {
+    int i = SkipWs(obj, 0);
+    if (i >= obj.Length || obj[i] != '{') return "";
+    i++;
+    while (true) {
+      i = SkipWs(obj, i);
+      if (i >= obj.Length || obj[i] == '}') return "";
+      if (obj[i] == ',') { i++; continue; }
+      if (obj[i] != '"') return "";
+      ReadString(obj, ref i);
+      i = SkipWs(obj, i);
+      if (i >= obj.Length || obj[i] != ':') return "";
+      i = SkipWs(obj, i + 1);
+      if (i < obj.Length && obj[i] == '"') {
+        string v = ReadString(obj, ref i);
+        if (v.Length > 0) return v;
+        continue;
+      }
+      int end = SkipValue(obj, i);
+      if (end <= i) return "";
+      i = end;
+    }
+  }
+
+  // The raw JSON of an array's items (at most max), empty for anything else.
+  static List<string> Items(string array, int max) {
+    var items = new List<string>();
+    if (array == null) return items;
+    int i = SkipWs(array, 0);
+    if (i >= array.Length || array[i] != '[') return items;
+    i++;
+    while (items.Count < max) {
+      i = SkipWs(array, i);
+      if (i >= array.Length || array[i] == ']') break;
+      if (array[i] == ',') { i++; continue; }
+      int end = SkipValue(array, i);
+      if (end <= i) break;
+      items.Add(array.Substring(i, end - i));
+      i = end;
+    }
+    return items;
+  }
+
+  static string FirstItem(string array) {
+    var items = Items(array, 1);
+    return items.Count > 0 ? items[0] : null;
   }
 
   static int SkipWs(string s, int i) {
@@ -479,8 +788,12 @@ static class IslandCtl {
 
   // ---- Win32 ----------------------------------------------------------------------
 
+  const uint GENERIC_READ = 0x80000000;
   const uint GENERIC_WRITE = 0x40000000;
   const uint OPEN_EXISTING = 3;
+  const uint SYNCHRONIZE = 0x00100000;
+  const uint TOKEN_QUERY = 0x0008;
+  const int STD_OUTPUT_HANDLE = -11;
   const int ERROR_PIPE_BUSY = 231;
   const uint TH32CS_SNAPPROCESS = 0x2;
   const uint GA_ROOTOWNER = 3;
@@ -555,6 +868,14 @@ static class IslandCtl {
   static extern bool WaitNamedPipeW(string name, uint timeout);
   [DllImport("kernel32.dll", SetLastError = true)]
   static extern bool WriteFile(IntPtr h, byte[] buffer, uint count, out uint written, IntPtr overlapped);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool ReadFile(IntPtr h, byte[] buffer, uint count, out uint read, IntPtr overlapped);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool GetNamedPipeServerProcessId(IntPtr pipe, out uint pid);
+  [DllImport("advapi32.dll", SetLastError = true)]
+  static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+  [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr h, uint ms);
+  [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int which);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
   [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32FirstW(IntPtr snap, ref PROCESSENTRY32 e);
