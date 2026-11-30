@@ -44,7 +44,7 @@ When a task finishes or Claude needs your input, the closed island shows a small
 
 - A glass background that blurs the desktop behind the island, like Windows acrylic, tinted by the album art. It follows light and dark mode; a solid background is available in Settings.
 - Spring animations for opening, closing and switching pages. When you swipe, the pages follow your fingers and settle on the next page. A new song slides in from the side you skipped to.
-- A small dot while an app uses your camera (green) or microphone (an orange square), like on a Mac. Hover it to see which apps. A setting also shows it in a tiny notch while the island is closed.
+- A small green dot while an app uses your camera and an orange one while an app uses your microphone, like on a Mac. Hover them to see which apps. A setting also shows them in a tiny notch while the island is closed.
 - Never takes focus from the app you are typing in, lets clicks through while closed, and holds peeks while a fullscreen app or Do Not Disturb is on.
 - Works over fullscreen videos and games too: rest the cursor at the top and the island drops down.
 - Can start with Windows (a switch in Settings), and updates itself from GitHub Releases while your PC is idle.

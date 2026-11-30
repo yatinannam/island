@@ -156,22 +156,23 @@
     font-size: 12.5px; color: var(--label-2); margin-top: 1px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  /* Camera / mic in use: one 6 px dot in the top strip, centered over the
+  /* Camera / mic in use: 6 px dots in the top strip, centered over the
      equalizer (Yatin: the page dots' line was "too top"); same place on every
-     page. Green = camera (usually with the mic), orange rounded square = mic
-     only, so the two differ without color. Hover (20x14 area) lists the apps. */
+     page. Green = camera, orange = microphone, both when both are in use
+     (camera first). Hover (20x14 area) lists the apps. */
   .privacy {
     position: absolute; top: 3px; right: 24px; z-index: 3; width: 20px; height: 14px;
-    box-sizing: border-box; display: none; align-items: center; justify-content: center;
+    box-sizing: border-box; display: none; align-items: center; justify-content: center; gap: 4px;
   }
   .privacy.on { display: flex; }
   .pdot {
     width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--cam);
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
     transform: scale(0.6); opacity: 0;
-    transition: transform 180ms cubic-bezier(0.2, 0.9, 0.3, 1.2), opacity 180ms ease, border-radius 150ms ease, background 150ms ease;
+    transition: transform 180ms cubic-bezier(0.2, 0.9, 0.3, 1.2), opacity 180ms ease;
   }
-  .pdot.mic { background: var(--mic); border-radius: 1.5px; }
+  .pdot.mic { background: var(--mic); }
+  .pdot.off { display: none; }
   .pdot.shown { transform: scale(1); opacity: 1; }
   .ptip {
     position: absolute; top: 17px; right: 0; padding: 4px 8px; border-radius: 6px;
@@ -181,9 +182,10 @@
     transition: opacity 120ms ease, transform 120ms ease;
   }
   .privacy:hover .ptip { opacity: 1; transform: none; transition-delay: 120ms; }
-  /* The same dot in the closed notch (its own class: .pdot.shown would also show it open) */
-  .notch-dot { position: absolute; left: 50%; top: 6px; margin-left: -3px; display: none; }
-  .privacy-notch:not(.open):not(.peek) .notch-dot.notch-on { display: block; transform: scale(1); opacity: 1; }
+  /* The same dots in the closed notch (shown only by notch-on, never by .pdot.shown) */
+  .notch-dots { position: absolute; left: 50%; top: 6px; transform: translateX(-50%); display: none; gap: 4px; }
+  .privacy-notch:not(.open):not(.peek) .notch-dots.notch-on { display: flex; }
+  .notch-dots .pdot { transform: none; opacity: 1; }
   /* Song and artist names are links: they look like plain text until hovered,
      and only the text itself is clickable (not the row) */
   .lnk {
@@ -448,10 +450,10 @@
   <canvas id="glass"></canvas>
   <div class="island" id="island">
     <div class="shape" id="shape">
-      <i class="pdot notch-dot" id="notchDot"></i>
+      <span class="notch-dots" id="notchDots"><i class="pdot off" id="notchCam"></i><i class="pdot mic off" id="notchMic"></i></span>
       <div class="content">
         <div class="dots"><button id="dot0" title="Music"></button><button id="dot1" title="Shelf"></button><button id="dot2" title="Claude Code"></button></div>
-        <div class="privacy" id="privacy"><i class="pdot" id="pdot"></i><span class="ptip" id="ptip"></span></div>
+        <div class="privacy" id="privacy"><i class="pdot off" id="pdotCam"></i><i class="pdot mic off" id="pdotMic"></i><span class="ptip" id="ptip"></span></div>
         <div class="banner" id="banner"></div>
         <div class="pages" id="pages">
         <section class="pg" id="pgMusic">
@@ -994,14 +996,17 @@
 
   function renderPrivacy() {
     const cam = privacy.cam.length > 0, mic = privacy.mic.length > 0, any = cam || mic;
-    const box = $('privacy'), dot = $('pdot'), notchDot = $('notchDot');
-    const appeared = any && !box.classList.contains('on');
-    box.classList.toggle('on', any);
-    for (const d of [dot, notchDot]) d.classList.toggle('mic', !cam && mic);
-    notchDot.classList.toggle('notch-on', any);
-    // Paint once at the start size so the dot scales in.
-    if (appeared) requestAnimationFrame(() => requestAnimationFrame(() => dot.classList.toggle('shown', box.classList.contains('on'))));
-    else dot.classList.toggle('shown', any);
+    $('privacy').classList.toggle('on', any);
+    for (const [dot, on] of [[$('pdotCam'), cam], [$('pdotMic'), mic]]) {
+      const appeared = on && dot.classList.contains('off');
+      dot.classList.toggle('off', !on);
+      // Paint once at the start size so a new dot scales in.
+      if (appeared) requestAnimationFrame(() => requestAnimationFrame(() => dot.classList.toggle('shown', !dot.classList.contains('off'))));
+      else dot.classList.toggle('shown', on);
+    }
+    $('notchCam').classList.toggle('off', !cam);
+    $('notchMic').classList.toggle('off', !mic);
+    $('notchDots').classList.toggle('notch-on', any);
     $('ptip').replaceChildren(...[
       cam ? 'Camera: ' + privacy.cam.join(', ') : '',
       mic ? 'Microphone: ' + privacy.mic.join(', ') : '',
