@@ -224,7 +224,20 @@
     kick();
   }
 
+  // Claude usually moves on (and main ends the peek) a moment after an answer:
+  // the answer's result still gets its second.
+  let lingerTimer = 0;
   window.island.onPeek((p) => {
+    clearTimeout(lingerTimer);
+    const left = result && !result.keep ? result.until - Date.now() : 0;
+    if (!p && peekData && left > 0) {
+      lingerTimer = setTimeout(() => applyPeek(null), left);
+      return;
+    }
+    applyPeek(p);
+  });
+
+  function applyPeek(p) {
     const was = peekData;
     peekData = p;
     if (!p || !was || was.key !== p.key) { answeredInPeek = 0; result = null; }
@@ -236,7 +249,7 @@
       stopTimer = setTimeout(stopCapture, 4000);
     }
     kick();
-  });
+  }
 
   $('pill').addEventListener('click', (e) => {
     if (!peekData) return;
@@ -261,6 +274,10 @@
 
   let activity = { connected: 'off', sessions: [], questions: [], usage: null, usagePos: 'bottom' };
   let openQ = null; // the question unfolded on the page (default: the oldest)
+  let scrolledQ = null; // the unfolded question the list keeps in view
+  let userScrolled = false; // the wheel moved the list since: leave it be
+  window.island.onOpenPage(() => { scrolledQ = null; }); // each open shows it again
+  $('actList').addEventListener('wheel', () => { userScrolled = true; }, { passive: true, capture: true });
 
   // The session row. L: its agent lines (activity-rows.js).
   function rowParts(s, L) {
@@ -374,7 +391,7 @@
 
   function meter(label, w) {
     const m = el('span', 'meter' + (w.p >= 80 ? ' high' : ''));
-    const bar = el('span', 'bar');
+    const bar = el('span', 'ubar');
     const fill = el('i');
     fill.style.setProperty('--p', Math.min(100, w.p) + '%');
     bar.append(fill);
@@ -458,13 +475,16 @@
     };
     for (const s of sessions) {
       const L = agentLines(s.agents, now);
-      const busy = s.state === 'working' || s.state === 'waiting';
+      // A waiting question means it needs you, even before Claude's own
+      // notification (~6 s later in a terminal; never with claude -p).
+      const firstQ = questions.find((q) => q.session === s.id);
+      const busy = !firstQ && (s.state === 'working' || s.state === 'waiting');
       if (busy && now - s.lastEventAt <= IDLE_MS && !(s.state === 'waiting' && !L.running && L.idle)) working++;
-      if (s.state === 'needs') needs++;
+      if (s.state === 'needs' || firstQ) needs++;
       agents += L.running;
       const sq = asks.get(`${s.id}|`);
       const r = rowFor(s.id, `${s.canJump}|${s.state}|${sq ? sq.id : ''}`, () => buildRow(s, sq));
-      fill(r, rowParts(s, L), s.label);
+      fill(r, firstQ ? { icon: ICONS.warn, what: `needs you · ${firstQ.tool}`, when: '' } : rowParts(s, L), s.label);
       order.push(r.row);
       keys.add(s.id);
       withAsk(sq, r.row, 'ask');
@@ -473,7 +493,7 @@
         const aq = asks.get(`${s.id}|${a.id}`);
         const ar = rowFor(key, `${s.canJump}|${aq ? aq.id : ''}`, () => buildSubRow(s, false, aq));
         ar.row.classList.toggle('last', i === L.shown.length - 1 && !L.hidden);
-        fill(ar, agentParts(a), a.label);
+        fill(ar, aq ? { icon: ICONS.warn, what: `needs you · ${aq.tool}`, when: '' } : agentParts(a), a.label);
         order.push(ar.row);
         keys.add(key);
         withAsk(aq, ar.row, 'ask');
@@ -491,6 +511,21 @@
       if (!keys.has(key)) { r.row.remove(); rows.delete(key); }
     }
     if (order.length !== list.children.length || order.some((row, i) => list.children[i] !== row)) list.replaceChildren(...order);
+    // Keep the unfolded question (with its row) in view as rows come and go above
+    // it, until the wheel is used over the list. Only the list scrolls:
+    // scrollIntoView could move the page track.
+    const ask = openQ && rows.get(`q:${openQ}`);
+    if (ask && body.classList.contains('open') && page === 2 && list.clientHeight) {
+      if (openQ !== scrolledQ) { scrolledQ = openQ; userScrolled = false; }
+    }
+    if (ask && scrolledQ === openQ && !userScrolled && list.clientHeight) {
+      const top = (ask.row.previousElementSibling || ask.row).offsetTop;
+      const bottom = ask.row.offsetTop + ask.row.offsetHeight;
+      let t = list.scrollTop;
+      if (bottom > t + list.clientHeight) t = bottom - list.clientHeight;
+      if (top < t) t = top;
+      list.scrollTop = t;
+    }
     $('actSummary').textContent = [
       needs && `${needs} need${needs === 1 ? 's' : ''} you`,
       working && `${working} working`,

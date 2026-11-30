@@ -393,7 +393,8 @@
   }
   .pill-label { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .pill-status { flex: none; color: var(--label-2); }
-  .pill-detail { flex: none; margin-left: auto; padding-left: 4px; color: var(--label-3); font-variant-numeric: tabular-nums; }
+  /* Shrinks long before the label does (an answer's "always" rule can be long) */
+  .pill-detail { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-left: auto; padding-left: 4px; color: var(--label-3); font-variant-numeric: tabular-nums; }
   .pill-x { display: none; flex: none; width: 22px; height: 22px; margin: 0 -6px 0 auto; color: var(--label-2); }
   /* A permission peek: who asks, what (mono chip), and Deny / Always allow / Allow.
      The pill hides while it shows; the answer's result shows in the pill. */
@@ -467,19 +468,21 @@
     position: absolute; left: 0; right: 0; bottom: 10px; height: 16px;
     display: flex; align-items: center; gap: 16px; font-size: 11.5px; white-space: nowrap;
   }
-  .act.usage-foot .act-list { bottom: 26px; }
+  /* A gap and a short fade, so a half-scrolled row never sits on the usage line */
+  .act.usage-foot .act-list { bottom: 30px; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 8px), transparent); }
   .act-uhead { flex: none; display: flex; align-items: center; gap: 10px; font-size: 11.5px; position: relative; }
   .act-usage[hidden], .act-uhead[hidden] { display: none; }
   .meter { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--label-2); font-variant-numeric: tabular-nums; }
-  .act-usage .meter { flex: 1; }
+  .act-usage .meter { flex: 1 1 0; min-width: 0; }
   .meter .k { flex: none; color: var(--label-3); }
-  .meter .bar { flex: 1; min-width: 20px; height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
-  .act-uhead .meter .bar { flex: none; width: 22px; }
-  .meter .bar i { display: block; height: 100%; width: var(--p, 0%); border-radius: 2px; background: var(--fill); }
+  /* ubar, not bar: the music bar's ".bar i" rule (scaleX) would hide the fill */
+  .meter .ubar { flex: 1; min-width: 20px; height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
+  .act-uhead .meter .ubar { flex: none; width: 22px; }
+  .meter .ubar i { display: block; height: 100%; width: var(--p, 0%); border-radius: 2px; background: var(--fill); }
   .meter .v { flex: none; }
   .meter.high { color: var(--warn); }
-  .meter.high .bar i { background: var(--warn); }
-  .ulimit { flex: 1; min-width: 0; color: var(--err); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .meter.high .ubar i { background: var(--warn); }
+  .ulimit { flex: 0 1 auto; min-width: 0; color: var(--err); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
   .ulimit span { color: var(--label-2); font-weight: 400; }
   .act-uhead .ulimit { flex: none; }
   .utip {
