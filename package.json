@@ -15,7 +15,7 @@
     "dist": "node scripts/build-helper.js && node scripts/make-icon.js && node scripts/build-artists.js --max-age-days 30 && electron-builder --win nsis"
   },
   "devDependencies": {
-    "electron": "^45.2.3",
+    "electron": "^45.5.0",
     "electron-builder": "^26.18.0"
   },
   "build": {
