@@ -62,19 +62,41 @@
   function askButtons(q, mode, onAnswer, onReview) {
     const row = el('div', 'ask-btns');
     if (mode === 'cut') row.append(el('span', 'note', 'Too long to show here · answer in its terminal'));
-    const add = (cls, label, fn, title) => {
+    const add = (cls, label, fn, title, guarded) => {
       const b = el('button', cls, label);
       if (title) b.title = title;
-      b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (guarded && performance.now() < armedAt) return;
+        fn();
+      });
       row.append(b);
     };
     add('', 'Deny', () => onAnswer('deny'));
     if (mode === 'review') add('allow', 'Review', onReview, 'Show all of it in the island');
     if (mode !== 'full') return row;
-    if (q.always) add('always', 'Always allow', () => onAnswer('always'), `Always allow ${q.always}`); // only when Claude offered it
-    add('allow', 'Allow', () => onAnswer('allow'));
+    if (q.always) add('always', 'Always allow', () => onAnswer('always'), `Always allow ${q.always}`, true); // only when Claude offered it
+    add('allow', 'Allow', () => onAnswer('allow'), '', true);
     return row;
   }
+
+  // Allow and Always allow ignore clicks for a moment after a question shows
+  // up where the cursor may already be: the peek dropping in under a click
+  // meant for the window below it, the next question unfolding where the last
+  // Allow was (a double click would answer both), the island opening on the
+  // page from the pill or Review. Like a browser's permission prompt. Deny
+  // always works.
+  const ARM_MS = 500;
+  let armedAt = 0;
+  const rearm = () => { armedAt = performance.now() + ARM_MS; };
+  let peekAskId = null; // the question the peek shows
+  let pageAskId = null; // the question unfolded on the page
+  let wasOpen = body.classList.contains('open');
+  new MutationObserver(() => {
+    const open = body.classList.contains('open');
+    if (open && !wasOpen) rearm();
+    wasOpen = open;
+  }).observe(body, { attributes: true, attributeFilter: ['class'] });
 
   function dur(ms) {
     const s = Math.max(0, Math.round(ms / 1000));
@@ -157,12 +179,15 @@
     const p = peekData;
     if (!p) {
       body.classList.remove('peek', 'ask');
+      peekAskId = null; // the same question peeking again later drops in again
       answeredInPeek = 0;
       result = null;
       return;
     }
     const showingResult = result && (result.keep || Date.now() < result.until);
     const q = p.kind === 'permission' && !showingResult ? (activity.questions || [])[0] : null;
+    if (q && q.id !== peekAskId) rearm();
+    peekAskId = q ? q.id : null;
     if (q) {
       fillAsk(q);
       body.classList.add('ask');
@@ -496,6 +521,8 @@
     const asks = new Map();
     for (const q of questions) if (!asks.has(`${q.session}|${q.agentId}`)) asks.set(`${q.session}|${q.agentId}`, q);
     if (!questions.some((q) => q.id === openQ)) openQ = questions.length ? questions[0].id : null;
+    if (openQ && openQ !== pageAskId) rearm();
+    pageAskId = openQ;
     const withAsk = (q, row, key) => {
       row.classList.toggle('unfolded', !!q && q.id === openQ);
       if (!q || q.id !== openQ) return;
