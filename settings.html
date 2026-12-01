@@ -68,7 +68,7 @@
   .panel { display: flex; flex-direction: column; height: 100%; opacity: 0; transition: opacity 80ms linear; }
   .shown .panel { opacity: 1; transition: opacity 167ms ease-out; }
   /* Natural height, so the page can report it; scrolls only on very short screens */
-  .scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 14px 14px 16px; scrollbar-width: thin; }
+  .scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 12px 14px; scrollbar-width: thin; }
 
   header { display: flex; align-items: center; gap: 10px; padding: 2px 4px 0; }
   .glyph { width: 20px; height: 16px; flex: none; color: var(--text); }
@@ -78,7 +78,14 @@
 
   /* Settings cards: title and description on the left, the control on the right */
   .card { background: var(--card); border: 1px solid var(--card-stroke); border-radius: 6px; }
-  .row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; min-height: 26px; }
+  header + .card { margin-top: 10px; }
+  .card + .card { margin-top: 6px; }
+  /* Sliders on one line: label, slider, value */
+  .row.slide { gap: 10px; }
+  .row.slide .lab { flex: none; width: 92px; }
+  .row.slide input[type=range] { flex: 1; min-width: 0; width: auto; }
+  .row.slide .value { flex: none; width: 46px; margin-left: 0; text-align: right; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 8px 14px; min-height: 26px; }
   .row + .row { border-top: 1px solid var(--divider); }
   .row.stack { flex-direction: column; align-items: stretch; gap: 3px; padding-bottom: 8px; }
   .row.disabled { opacity: 0.45; pointer-events: none; }
@@ -172,7 +179,8 @@
       <span class="ver" id="version"></span>
     </header>
 
-    <h2>Look</h2>
+    <!-- No section headings: each card's titles say what it is (compact enough to fit
+         a 1080p screen at 125 % without scrolling; it was 1245 px tall, 1395 with Claude Code) -->
     <div class="card">
       <div class="row">
         <div class="text">
@@ -184,25 +192,28 @@
           <button data-glass="false">Solid</button>
         </div>
       </div>
-      <div class="row stack" id="transRow">
-        <div class="line"><span>Transparency</span><span class="value" id="transValue"></span></div>
+      <div class="row slide" id="transRow">
+        <span class="lab">Transparency</span>
         <input type="range" id="transparency" min="0" max="100" step="1" aria-label="Transparency">
+        <span class="value" id="transValue"></span>
       </div>
-      <div class="row stack">
-        <div class="line"><span>Song color</span><span class="value" id="songValue"></span></div>
+      <div class="row slide">
+        <span class="lab">Song color</span>
         <input type="range" id="songColor" min="0" max="100" step="1" aria-label="Song color">
+        <span class="value" id="songValue"></span>
       </div>
     </div>
 
-    <h2>Behavior</h2>
     <div class="card">
-      <div class="row stack">
-        <div class="line"><span>Open delay</span><span class="value" id="openValue"></span></div>
+      <div class="row slide">
+        <span class="lab">Open delay</span>
         <input type="range" id="openDelay" min="0" max="600" step="10" aria-label="Open delay">
+        <span class="value" id="openValue"></span>
       </div>
-      <div class="row stack">
-        <div class="line"><span>Close delay</span><span class="value" id="closeValue"></span></div>
+      <div class="row slide">
+        <span class="lab">Close delay</span>
         <input type="range" id="closeDelay" min="0" max="1000" step="10" aria-label="Close delay">
+        <span class="value" id="closeValue"></span>
       </div>
       <div class="row">
         <span class="text">Start with Windows</span>
@@ -216,38 +227,29 @@
       </div>
     </div>
 
-    <h2>Camera and mic</h2>
     <div class="card">
       <div class="row">
         <div class="text">
           <div>Camera and mic dot</div>
-          <div class="desc">A green or orange dot on the island while an app uses them</div>
+          <div class="desc">Green: camera, orange: mic</div>
         </div>
         <span class="state" id="privacyDotState"></span>
         <button class="switch" id="privacyDot" role="switch" aria-label="Camera and mic dot"></button>
       </div>
       <div class="row" id="privacyClosedRow">
-        <div class="text">
-          <div>Show it while the island is closed</div>
-          <div class="desc">A small notch drops down from the top edge while they are in use</div>
-        </div>
+        <span class="text">In a notch while closed</span>
         <span class="state" id="privacyClosedState"></span>
-        <button class="switch" id="privacyClosed" role="switch" aria-label="Show it while the island is closed"></button>
+        <button class="switch" id="privacyClosed" role="switch" aria-label="Camera and mic dot also when the island is closed"></button>
       </div>
     </div>
 
-    <h2>Shelf</h2>
     <div class="card">
       <div class="row">
-        <div class="text">
-          <div id="shelfTitle">Shelf is empty</div>
-          <div class="desc">Drop files on the island to keep them close. Scroll on the island to see them.</div>
-        </div>
+        <span class="text" id="shelfTitle">Shelf is empty</span>
         <button class="btn" id="shelfClear">Clear</button>
       </div>
     </div>
 
-    <h2>Claude Code</h2>
     <div class="card">
       <div class="row" id="claudeRow">
         <div class="text">
@@ -260,24 +262,20 @@
       <div class="row" id="claudeSoundRow">
         <div class="text">
           <div>Sounds</div>
-          <div class="desc">A soft chime when Claude finishes or needs you.</div>
+          <div class="desc">When Claude finishes or needs you</div>
         </div>
         <span class="state" id="claudeSoundState"></span>
         <button class="switch" id="claudeSound" role="switch" aria-label="Claude Code sounds"></button>
       </div>
       <div class="row" id="claudeUsageRow">
-        <div class="text">
-          <div>Usage</div>
-          <div class="desc">Where your 5-hour and weekly limits show on the Claude Code page.</div>
-        </div>
-        <div class="seg" id="usagePos">
+        <span class="text">Usage limits</span>
+        <div class="seg" id="usagePos" title="Where your 5-hour and weekly limits show on the Claude Code page">
           <button data-pos="bottom">Bottom</button>
           <button data-pos="header">Header</button>
         </div>
       </div>
     </div>
 
-    <h2>Updates</h2>
     <div class="card">
       <div class="row">
         <div class="text">
@@ -287,10 +285,7 @@
         <button class="btn" id="updateBtn">Check now</button>
       </div>
       <div class="row" id="autoUpdateRow">
-        <div class="text">
-          <div>Update automatically</div>
-          <div class="desc">Checks GitHub every few hours and installs new versions while your PC is idle.</div>
-        </div>
+        <span class="text" title="Checks GitHub every few hours and installs new versions while your PC is idle">Update automatically</span>
         <span class="state" id="autoUpdateState"></span>
         <button class="switch" id="autoUpdate" role="switch" aria-label="Update automatically"></button>
       </div>
@@ -395,14 +390,14 @@
     $('claudeNote').textContent = c.error
       ? `Could not change Claude Code’s settings: ${c.error}`
       : c.status === 'on'
-        ? 'Sessions show on the island. Ctrl+Alt+J goes to the one that needs you.'
+        ? 'On the island. Ctrl+Alt+J goes to the one that needs you.'
         : c.status === 'other'
           ? 'Connected to another copy of island. Turn off and on to use this one.'
           : c.status === 'partial'
             ? 'Some of island’s hooks are missing. Turn off and on to add them.'
             : !c.installed
               ? 'Claude Code is not installed on this PC.'
-              : 'Show what your Claude Code sessions are doing: working, finished, needs you. Adds hooks to Claude Code’s settings (backed up first).';
+              : 'Your sessions on the island. Adds hooks to Claude Code’s settings.';
     setSwitch('claudeSound', v.claudeSound);
     renderUpdate(p.update || { status: 'idle', enabled: false }, v, p.version || '');
     reportSize();
