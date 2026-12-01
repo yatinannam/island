@@ -344,6 +344,16 @@
   .selecting .shelf-actions { display: none; }
   .shelf-actions button { width: 28px; height: 28px; color: var(--label-2); }
   .shelf-actions button:hover { color: var(--label); }
+  /* Nothing to drag out or clear */
+  .shelf-empty .shelf-actions { visibility: hidden; }
+  /* Clear takes two clicks: the x turns into "Clear all" (one click used to drop every file) */
+  #clearShelf .lbl { display: none; flex: none; color: inherit; font-size: inherit; } /* not the header's dim .shelf-head span */
+  .shelf-actions #clearShelf.arm {
+    width: auto; height: 24px; margin: 2px 0 2px 4px; padding: 0 10px; border-radius: 12px;
+    background: var(--press); color: var(--label); font-size: 12px; font-weight: 600;
+  }
+  #clearShelf.arm svg { display: none; }
+  #clearShelf.arm .lbl { display: inline; }
   .shelf-actions svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
   /* Empty shelf, and the drop target shown while files are dragged over the island */
@@ -484,8 +494,13 @@
   .act.usage-foot .act-list { bottom: 30px; }
   .act-uhead { flex: none; display: flex; align-items: center; gap: 10px; font-size: 11.5px; position: relative; }
   .act-usage[hidden], .act-uhead[hidden] { display: none; }
+  /* One item per limit (meter or "limit reached"), holding its own tip */
+  .uitem { position: relative; display: flex; align-items: center; min-width: 0; }
+  .act-usage .uitem { flex: 1 1 0; }
+  .act-usage .uitem.lim { flex: 0 1 auto; }
+  .act-uhead .uitem { flex: none; }
   .meter { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--label-2); font-variant-numeric: tabular-nums; }
-  .act-usage .meter { flex: 1 1 0; min-width: 0; }
+  .uitem .meter { flex: 1 1 auto; }
   .meter .k { flex: none; color: var(--label-3); }
   /* ubar, not bar: the music bar's ".bar i" rule (scaleX) would hide the fill */
   .meter .ubar { flex: 1; min-width: 20px; height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
@@ -497,15 +512,19 @@
   .ulimit { flex: 0 1 auto; min-width: 0; color: var(--err); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
   .ulimit span { color: var(--label-2); font-weight: 400; }
   .act-uhead .ulimit { flex: none; }
+  /* The hovered limit's tip, over (bottom line) or under (header) that limit, kept
+     inside the island: the bottom line's first tip starts at its left edge, the
+     others end at their right edge */
   .utip {
-    position: absolute; right: 0; padding: 6px 9px; border-radius: 8px; background: var(--banner);
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); font-size: 11.5px; line-height: 17px; color: var(--label);
+    position: absolute; left: 0; padding: 4px 9px; border-radius: 8px; background: var(--banner);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3); font-size: 11.5px; line-height: 16px; color: var(--label); white-space: nowrap;
     opacity: 0; transform: translateY(2px); transition: opacity 120ms ease, transform 120ms ease; pointer-events: none; z-index: 3;
   }
+  .uitem + .uitem .utip, .act-uhead .utip { left: auto; right: 0; }
   .utip span { color: var(--label-2); }
-  .act-usage .utip { bottom: 20px; }
-  .act-uhead .utip { top: 20px; }
-  .act-usage:hover .utip, .act-uhead:hover .utip { opacity: 1; transform: none; transition-delay: 120ms; }
+  .act-usage .utip { bottom: 22px; }
+  .act-uhead .utip { top: 22px; transform: translateY(-2px); }
+  .uitem:hover .utip { opacity: 1; transform: none; transition-delay: 120ms; }
   .act-list::-webkit-scrollbar { display: none; }
   .act-row { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px 0 10px; border-radius: 9px; font-size: 12.5px; white-space: nowrap; }
   .act-row:hover { background: var(--hover); }
@@ -593,6 +612,7 @@
               </button>
               <button id="clearShelf" title="Clear shelf">
                 <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                <span class="lbl">Clear all</span>
               </button>
             </div>
           </div>
@@ -1365,6 +1385,7 @@
       dragDepth = 0;
       setDragOver(false); // a drag that left without a dragleave
       setSelecting(false);
+      disarmClear();
       kick();
       // Keep capturing briefly so a quick re-open is instant.
       clearTimeout(stopTimer);
@@ -1502,12 +1523,11 @@
 
   // Scrolling on the island moves the pages (paging.js: they follow the
   // fingers, then settle on a page; one page per swipe). A long shelf
-  // (sideways) and a long session list (up/down) scroll themselves first,
-  // until their end; then the pages move, but not on the momentum that carried
-  // the list to its end. Once a page swipe runs, all of it goes to the pages,
+  // (sideways) scrolls itself first, until its end; then the pages move, but
+  // not on the momentum that carried it to its end. A long session list keeps
+  // up/down to itself. Once a page swipe runs, all of it goes to the pages,
   // even when a list slides under the cursor.
-  let actsScrolledAt = 0, tilesScrolledAt = 0;
-  $('actList').addEventListener('scroll', () => { actsScrolledAt = performance.now(); });
+  let tilesScrolledAt = 0;
   $('tiles').addEventListener('scroll', () => { tilesScrolledAt = performance.now(); });
   // The last swipes, for island.log on Ctrl+Alt+D right after a glitch:
   // [ms, deltaX, deltaY, page], the same shape as the recordings the pager was tuned on.
@@ -1532,12 +1552,12 @@
         if (!atEnd) return;
         if (performance.now() - tilesScrolledAt < 300) { e.preventDefault(); tilesScrolledAt = performance.now(); return; }
       }
+      // A session list that scrolls owns up/down entirely: at its ends nothing
+      // happens. Chaining on into the pages rubber-banded the whole track at the
+      // bottom and flipped to the Shelf past the top, while reading the agents.
+      // Sideways, the header, the usage line and the dots still change pages.
       const acts = $('actList');
-      if (!sideways && page === 2 && e.target.closest('.act-list') && acts.scrollHeight > acts.clientHeight) {
-        const atEnd = e.deltaY < 0 ? acts.scrollTop <= 0 : acts.scrollTop + acts.clientHeight >= acts.scrollHeight - 1;
-        if (!atEnd) return;
-        if (performance.now() - actsScrolledAt < 300) { e.preventDefault(); actsScrolledAt = performance.now(); return; }
-      }
+      if (!sideways && page === 2 && e.target.closest('.act-list') && acts.scrollHeight > acts.clientHeight) return;
     }
     e.preventDefault();
     // Lines or pages (a wheel set to scroll by screens) to px.
@@ -1673,7 +1693,24 @@
   }
 
   $('dragAll').addEventListener('dragstart', (e) => startDragOut(e, shelfItems.map((i) => i.id)));
-  $('clearShelf').addEventListener('click', () => window.island.shelfClear());
+  // First click arms ("Clear all"), the second clears; leaving the button,
+  // 3 s, or the island closing disarms it.
+  let clearTimer = 0;
+  function disarmClear() {
+    clearTimeout(clearTimer);
+    clearTimer = 0;
+    $('clearShelf').classList.remove('arm');
+  }
+  $('clearShelf').addEventListener('click', () => {
+    if (!clearTimer) {
+      $('clearShelf').classList.add('arm');
+      clearTimer = setTimeout(disarmClear, 3000);
+      return;
+    }
+    disarmClear();
+    window.island.shelfClear();
+  });
+  $('clearShelf').addEventListener('pointerleave', disarmClear);
   const isFileDrag = (e) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');
 
   function setDragOver(on) {

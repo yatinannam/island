@@ -449,20 +449,19 @@
     const short = pos === 'header';
     for (const [w, name, shortName, limitName] of [[u.five, '5-hour', '5h', '5-hour limit'], [u.week, 'Week', 'Wk', 'Weekly limit']]) {
       if (!w) continue;
+      // Each limit has its own tip over itself (one tip at the right end used to
+      // list both, wherever the cursor was). The wrapper holds it: .ulimit clips.
+      const item = el('span', 'uitem' + (w.p >= 100 ? ' lim' : ''));
       if (w.p >= 100) {
         const lim = el('span', 'ulimit', short ? `Limit · ${resetText(w.r)}` : `${limitName} reached `);
         if (!short) lim.append(el('span', '', `· back at ${resetText(w.r)}`));
-        target.append(lim);
-      } else target.append(meter(short ? shortName : name, w));
+        item.append(lim);
+      } else item.append(meter(short ? shortName : name, w));
+      const tip = el('span', 'utip');
+      tip.append(el('span', '', `${name}  `), document.createTextNode(`${Math.round(Math.min(w.p, 100))}% used · resets ${resetText(w.r)}`));
+      item.append(tip);
+      target.append(item);
     }
-    const tip = el('div', 'utip');
-    for (const [w, name] of [[u.five, '5-hour'], [u.week, 'Week']]) {
-      if (!w) continue;
-      const line = el('div');
-      line.append(el('span', '', `${name}  `), document.createTextNode(`${Math.round(Math.min(w.p, 100))}% used · resets ${resetText(w.r)}`));
-      tip.append(line);
-    }
-    target.append(tip);
   }
 
   // Fill a row in place: icon, then texts (only what changed).
