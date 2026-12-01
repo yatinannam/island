@@ -31,7 +31,11 @@
     Edit: ['asks to edit', 'Edit'], MultiEdit: ['asks to edit', 'Edit'], NotebookEdit: ['asks to edit', 'Edit'],
     Write: ['asks to write', 'Write'], WebFetch: ['asks to open', 'Fetch'], WebSearch: ['asks to search', 'Search'],
   };
-  const verbs = (tool) => VERBS[tool] || [`asks to use ${tool || 'a tool'}`, tool || ''];
+  // An MCP tool's name without its server ("mcp__github__create_pull_request" ->
+  // "create_pull_request"), for the pill, rows and banner, where the whole name pushed
+  // the project out of the pill. The ask chip keeps the full name.
+  const toolName = (t) => { const m = /^mcp__.+?__(.+)$/.exec(t || ''); return m ? m[1] : t; };
+  const verbs = (tool) => VERBS[tool] || [`asks to use ${toolName(tool) || 'a tool'}`, tool || ''];
   const asker = (q) => q.label + (q.agentId ? ` › ${q.agent || 'agent'}` : '');
 
   // What is asked, with nothing hidden: control, bidi (reordering) and
@@ -98,7 +102,7 @@
       case 'finished': return { icon: ICONS.ok, status: 'finished', detail: dur(p.durationMs) + agents };
       case 'failed': return { icon: ICONS.err, status: 'ended on an error', detail: dur(p.durationMs) + agents };
       case 'question': return { icon: ICONS.warn, status: 'has a question', detail: '' };
-      default: return { icon: ICONS.warn, status: p.tool ? `needs you · ${p.tool}` : 'needs you', detail: '' };
+      default: return { icon: ICONS.warn, status: p.tool ? `needs you · ${toolName(p.tool)}` : 'needs you', detail: '' };
     }
   }
 
@@ -170,9 +174,27 @@
         $('pillLabel').textContent = p.label;
         $('pillStatus').textContent = parts.status;
         $('pillDetail').textContent = parts.detail;
+        fitPill();
       }
     }
     body.classList.add('peek');
+  }
+
+  // The status comes whole before the detail: flex shrinks both a little, and
+  // "finished" read "finish…", "Always allowed" read "Always allow…". So when
+  // the status would be cut, it stops shrinking and the detail gives way (or
+  // goes, when only a sliver would be left). Sub-pixel: a fraction of a pixel
+  // short is enough for the "…", and scrollWidth rounds.
+  function fitPill() {
+    const st = $('pillStatus'), dt = $('pillDetail');
+    st.style.flexShrink = '';
+    dt.hidden = false;
+    if (!dt.textContent) return;
+    const text = document.createRange();
+    text.selectNodeContents(st);
+    if (text.getBoundingClientRect().width <= st.getBoundingClientRect().width + 0.01) return;
+    st.style.flexShrink = '0';
+    if (dt.getBoundingClientRect().width < 40) dt.hidden = true;
   }
 
   function fillAsk(q) {
@@ -211,6 +233,7 @@
       $('pillIcon').innerHTML = ICONS.dim;
       $('pillStatus').textContent = 'Already answered';
       $('pillDetail').textContent = '';
+      fitPill();
     });
     answeredInPeek++;
     activity.questions = activity.questions.filter((x) => x.id !== q.id); // main confirms a moment later
@@ -218,6 +241,7 @@
     $('pillLabel').textContent = asker(q);
     $('pillStatus').textContent = a === 'deny' ? 'Denied' : a === 'always' ? 'Always allowed' : 'Allowed';
     $('pillDetail').textContent = a === 'always' ? q.always : '';
+    fitPill();
     // The next question after a second; with none left the result stays until Claude moves on.
     result = { until: Date.now() + 1000, keep: false };
     clearTimeout(resultTimer);
@@ -309,7 +333,7 @@
         return {
           icon: ICONS.warn,
           what: s.needsKind === 'question' ? 'has a question'
-            : s.tool ? `needs you · ${s.tool}` : 'needs you',
+            : s.tool ? `needs you · ${toolName(s.tool)}` : 'needs you',
           when: '',
         };
       case 'finished': {
@@ -326,10 +350,10 @@
   function agentParts(a) {
     const now = Date.now();
     switch (a.show) {
-      case 'needs': return { icon: ICONS.warn, what: a.askTool ? `needs you · ${a.askTool}` : 'needs you', when: '' };
+      case 'needs': return { icon: ICONS.warn, what: a.askTool ? `needs you · ${toolName(a.askTool)}` : 'needs you', when: '' };
       case 'done': return { icon: ICONS.ok, what: 'done', when: dur(a.endedAt - a.startedAt) };
       case 'idle': return { icon: ICONS.dim, what: 'idle', when: ago(a.lastEventAt) };
-      default: return { icon: ICONS.spin, what: a.tool || 'working', when: dur(now - a.startedAt) };
+      default: return { icon: ICONS.spin, what: toolName(a.tool) || 'working', when: dur(now - a.startedAt) };
     }
   }
 
@@ -376,7 +400,8 @@
 
   // The unfolded question under its row: what Claude wants to do and the answers.
   function buildAsk(q) {
-    const box = el('div', 'act-ask' + (q.agentId ? ' sub' : ''));
+    // cut: only Deny is offered, so its start is enough (all 2000 chars pushed Deny ~45 lines down)
+    const box = el('div', 'act-ask' + (q.agentId ? ' sub' : '') + (q.cut ? ' cut' : ''));
     const cmd = el('div', 'ask-cmd');
     fillCmd(cmd, q, false);
     box.append(cmd, askButtons(q, q.cut ? 'cut' : 'full', (a) => {
@@ -481,7 +506,12 @@
       keys.add(ak);
     };
     for (const s of sessions) {
-      const L = agentLines(s.agents, now);
+      // An agent with a waiting question counts as needing you before Claude's
+      // notification says so (~6 s), so it sorts first and is never in "+N more".
+      const L = agentLines((s.agents || []).map((a) => {
+        const q = asks.get(`${s.id}|${a.id}`);
+        return q && a.state === 'running' ? { ...a, state: 'needs', askTool: q.tool } : a;
+      }), now);
       // A waiting question means it needs you, even before Claude's own
       // notification (~6 s later in a terminal; never with claude -p).
       const firstQ = questions.find((q) => q.session === s.id);
@@ -489,9 +519,13 @@
       if (busy && now - s.lastEventAt <= IDLE_MS && !(s.state === 'waiting' && !L.running && L.idle)) working++;
       if (s.state === 'needs' || firstQ) needs++;
       agents += L.running;
-      const sq = asks.get(`${s.id}|`);
+      // The main agent's question, else one from an agent with no line of its own
+      // here (unknown to the hub, or past the line limit): it unfolds under the session.
+      const lined = new Set(L.shown.map((a) => a.id));
+      const unlined = questions.filter((q) => q.session === s.id && q.agentId && !lined.has(q.agentId));
+      const sq = unlined.find((q) => q.id === openQ) || asks.get(`${s.id}|`) || unlined[0];
       const r = rowFor(s.id, `${s.canJump}|${s.state}|${sq ? sq.id : ''}`, () => buildRow(s, sq));
-      fill(r, firstQ ? { icon: ICONS.warn, what: `needs you · ${firstQ.tool}`, when: '' } : rowParts(s, L), s.label);
+      fill(r, firstQ ? { icon: ICONS.warn, what: `needs you · ${toolName(firstQ.tool)}`, when: '' } : rowParts(s, L), s.label);
       order.push(r.row);
       keys.add(s.id);
       withAsk(sq, r.row, 'ask');
@@ -500,7 +534,7 @@
         const aq = asks.get(`${s.id}|${a.id}`);
         const ar = rowFor(key, `${s.canJump}|${aq ? aq.id : ''}`, () => buildSubRow(s, false, aq));
         ar.row.classList.toggle('last', i === L.shown.length - 1 && !L.hidden);
-        fill(ar, aq ? { icon: ICONS.warn, what: `needs you · ${aq.tool}`, when: '' } : agentParts(a), a.label);
+        fill(ar, aq ? { icon: ICONS.warn, what: `needs you · ${toolName(aq.tool)}`, when: '' } : agentParts(a), a.label);
         order.push(ar.row);
         keys.add(key);
         withAsk(aq, ar.row, 'ask');
