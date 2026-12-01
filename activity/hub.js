@@ -91,8 +91,9 @@ function alive(pid) {
 
 class Hub extends EventEmitter {
   // ctl: activity/helper Ctl (state, focus). sound(): whether to chime.
-  constructor({ ctl, log = () => {}, sound = () => true }) {
+  constructor({ ctl, log = () => {}, sound = () => true, pipe = pipeName() }) {
     super();
+    this.pipe = pipe;
     this.ctl = ctl;
     this.log = log;
     this.sound = sound;
@@ -136,8 +137,15 @@ class Hub extends EventEmitter {
       });
       sock.on('error', () => {});
     });
-    this.server.on('error', (e) => this.log('activity pipe:', e.message));
-    this.server.listen(pipeName(), () => this.log('activity pipe listening', pipeName()));
+    const server = this.server;
+    server.on('error', (e) => {
+      this.log('activity pipe:', e.message);
+      // The name is taken (another program, or another Windows user while we
+      // weren't running): not running, so the next refresh (island or settings
+      // opening) tries again. islandctl sends nothing to another user's pipe.
+      if (this.server === server && !server.listening) this.stop();
+    });
+    server.listen(this.pipe, () => this.log('activity pipe listening', this.pipe));
     this.timer = setInterval(() => this.tick(), TICK_MS);
     this.staleTimer = setInterval(() => this.sweep(), 5000);
   }

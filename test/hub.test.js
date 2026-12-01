@@ -392,3 +392,22 @@ test('a question without Claude\'s notification makes the session need you by it
   hub.askPeek('ffffffffffffffff');
   assert.strictEqual(adds.length, n);
 });
+
+test('a pipe name someone else holds: not running, and the next start takes it once free', async () => {
+  const net = require('net');
+  const pipe = `\\\\.\\pipe\\island-test-squat-${process.pid}`;
+  const squatter = net.createServer(() => {});
+  await new Promise((r) => squatter.listen(pipe, r));
+  const logs = [];
+  const hub = new Hub({ ctl, pipe, log: (...a) => logs.push(a.join(' ')) });
+  hub.start();
+  await new Promise((r) => setTimeout(r, 200));
+  assert.strictEqual(hub.running, false, 'a failed listen is not running');
+  assert.ok(logs.some((l) => /activity pipe:/.test(l)), logs.join('\n'));
+  await new Promise((r) => squatter.close(r));
+  hub.start();
+  await new Promise((r) => setTimeout(r, 200));
+  assert.strictEqual(hub.running, true);
+  assert.ok(hub.server.listening);
+  hub.stop();
+});

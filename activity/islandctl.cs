@@ -492,20 +492,28 @@ static class IslandCtl {
     return @"\\.\pipe\island-" + sb.ToString();
   }
 
+  // Only to an island of this Windows user: while island isn't running,
+  // another user could hold the pipe name and read what Claude is doing.
   static void Send(string pipe, string line, int timeoutMs) {
     IntPtr h = OpenPipe(pipe, GENERIC_WRITE, timeoutMs);
     if (h == INVALID_HANDLE) return;
-    byte[] data = Encoding.UTF8.GetBytes(line + "\n");
-    uint written;
-    WriteFile(h, data, (uint)data.Length, out written, IntPtr.Zero);
-    CloseHandle(h);
+    try {
+      if (!OwnServer(h)) return;
+      byte[] data = Encoding.UTF8.GetBytes(line + "\n");
+      uint written;
+      WriteFile(h, data, (uint)data.Length, out written, IntPtr.Zero);
+    } finally {
+      CloseHandle(h);
+    }
   }
 
-  // A client handle to the pipe, or INVALID_HANDLE.
+  // A client handle to the pipe, or INVALID_HANDLE. Identification only: the
+  // pipe's server can learn who we are but never act as us (by default a
+  // server holding SeImpersonatePrivilege could run code with our token).
   static IntPtr OpenPipe(string pipe, uint access, int timeoutMs) {
     var clock = System.Diagnostics.Stopwatch.StartNew();
     while (true) {
-      IntPtr h = CreateFileW(pipe, access, 0, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
+      IntPtr h = CreateFileW(pipe, access, 0, IntPtr.Zero, OPEN_EXISTING, SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, IntPtr.Zero);
       if (h != INVALID_HANDLE) return h;
       // Busy: every instance is taken for a moment, wait a little. Anything
       // else (no island running) is final.
@@ -848,6 +856,8 @@ static class IslandCtl {
   const uint GENERIC_READ = 0x80000000;
   const uint GENERIC_WRITE = 0x40000000;
   const uint OPEN_EXISTING = 3;
+  const uint SECURITY_SQOS_PRESENT = 0x00100000;
+  const uint SECURITY_IDENTIFICATION = 0x00010000;
   const uint SYNCHRONIZE = 0x00100000;
   const uint TOKEN_QUERY = 0x0008;
   const int STD_OUTPUT_HANDLE = -11;
