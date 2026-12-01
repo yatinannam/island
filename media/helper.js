@@ -49,10 +49,13 @@ function appNames(list) {
   return list.filter((s) => typeof s === 'string' && s.length > 0).slice(0, 20).map((s) => s.slice(0, 100));
 }
 
+const FAST_RETRIES = 5;
+
 class MediaHelper extends EventEmitter {
   // exe: a prebuilt smtc.exe (the packaged app ships one); otherwise it is
-  // compiled on first run into media/bin.
-  constructor({ exe } = {}) {
+  // compiled on first run into media/bin. retryMs / slowRetryMs: restart
+  // backoff (tests make them short).
+  constructor({ exe, retryMs = 1000, slowRetryMs = 60 * 1000 } = {}) {
     super();
     this.exe = exe || null;
     this.proc = null;
@@ -61,6 +64,10 @@ class MediaHelper extends EventEmitter {
     // Apps using the camera / microphone right now (display names).
     this.privacy = { cam: [], mic: [] };
     this.restarts = 0;
+    this.retryMs = retryMs;
+    this.slowRetryMs = slowRetryMs;
+    this.retryTimer = null;
+    this.gaveUp = false;
     this.stopped = false;
   }
 
@@ -77,19 +84,54 @@ class MediaHelper extends EventEmitter {
   }
 
   spawn() {
+    this.retryTimer = null;
     if (this.stopped) return;
-    const proc = spawn(this.exe, [], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    let proc;
+    try {
+      proc = spawn(this.exe, [], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    } catch (e) { // a file that is not a program throws right away
+      this.emit('error', e);
+      this.restart(e.code || 'error');
+      return;
+    }
     this.proc = proc;
+    let ended = false;
+    const end = (code) => {
+      if (ended) return;
+      ended = true;
+      if (this.proc === proc) this.proc = null;
+      if (!this.stopped) this.restart(code);
+    };
+    // A missing or blocked exe (an antivirus quarantine) fails here instead of
+    // exiting; without a listener it was an uncaught error in the main process.
+    proc.on('error', (e) => { this.emit('error', e); end(e.code || 'error'); });
+    proc.on('exit', (code) => end(code));
+    // A command written just as it exits fails on the closed pipe; the exit restarts it.
+    proc.stdin.on('error', () => {});
     const rl = readline.createInterface({ input: proc.stdout });
     rl.on('line', (line) => this.onLine(line));
     proc.stderr.on('data', (d) => this.emit('error', new Error(String(d))));
-    proc.on('exit', (code) => {
-      this.proc = null;
-      if (this.stopped) return;
-      // Restart with backoff; give up after a few fast failures.
-      if (this.restarts++ < 5) setTimeout(() => this.spawn(), 1000 * this.restarts);
-      else this.emit('error', new Error(`smtc.exe keeps exiting (code ${code})`));
-    });
+  }
+
+  // Restart with backoff. After a few fast failures it shows nothing playing and
+  // no camera or mic (not the last song and dot forever) and tries once a minute.
+  restart(code) {
+    this.emit('exit', code);
+    if (this.restarts < FAST_RETRIES) {
+      this.restarts++;
+      this.retryTimer = setTimeout(() => this.spawn(), this.retryMs * this.restarts);
+      return;
+    }
+    if (!this.gaveUp) {
+      this.gaveUp = true;
+      this.emit('error', new Error(`smtc.exe keeps exiting (code ${code})`));
+      this.state = { none: true };
+      this.art = null;
+      this.emit('state', this.state);
+      this.privacy = { cam: [], mic: [] };
+      this.emit('privacy', this.privacy);
+    }
+    this.retryTimer = setTimeout(() => this.spawn(), this.slowRetryMs);
   }
 
   onLine(line) {
@@ -97,6 +139,7 @@ class MediaHelper extends EventEmitter {
     try { msg = JSON.parse(line); } catch { return; }
     if (msg.type === 'state') {
       this.restarts = 0;
+      this.gaveUp = false;
       delete msg.type;
       this.state = msg;
       this.emit('state', msg);
@@ -118,6 +161,7 @@ class MediaHelper extends EventEmitter {
 
   stop() {
     this.stopped = true;
+    clearTimeout(this.retryTimer);
     if (this.proc) this.proc.stdin.end();
   }
 }

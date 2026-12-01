@@ -162,15 +162,34 @@ class Updater extends EventEmitter {
     this.set({ status: 'ready', version, progress: 1, checkedAt: Date.now() });
   }
 
-  // Starts the installer and returns true; the caller quits island right
+  // Starts the installer and resolves true; the caller quits island right
   // after. relaunch: start island again when done (not when quitting).
-  install({ relaunch }) {
+  async install({ relaunch }) {
     if (this.state.status !== 'ready' || !this.file || !fs.existsSync(this.file)) return false;
     const args = ['--updated', '/S'];
     if (relaunch) args.push('--force-run');
     this.log('update: installing', this.state.version, args.join(' '));
-    spawn(this.file, args, { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-    return true;
+    // Resolves once the installer runs. If it can't start (e.g. an antivirus
+    // blocked it), false: island must not quit, since the installer is what
+    // starts it again.
+    return new Promise((resolve) => {
+      const failed = (e) => {
+        this.log('update: installer did not start:', e.message);
+        this.file = null;
+        this.set({ status: 'error', error: `The installer did not start: ${e.message}` });
+        resolve(false);
+      };
+      let proc;
+      // Some failures throw right away (a file that is not a program), others come as 'error'.
+      try {
+        proc = spawn(this.file, args, { detached: true, stdio: 'ignore', windowsHide: true });
+      } catch (e) {
+        failed(e);
+        return;
+      }
+      proc.once('spawn', () => { proc.unref(); resolve(true); });
+      proc.once('error', failed);
+    });
   }
 }
 

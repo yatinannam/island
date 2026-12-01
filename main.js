@@ -283,6 +283,7 @@ function createWindow() {
     if (loads++) {
       // Reloaded after a crash: the page starts closed; bring it back to where main is.
       if (isOpen) {
+        openAskedAt = Date.now(); // island.log times this open from now, not from the first one
         send('open-page', 0);
         send('island-state', 'open');
         sendCapture(current);
@@ -571,9 +572,15 @@ function autoCheck() {
 
 // Restart now (Settings, tray) or, with automatic updates on, once the PC has
 // been idle a while and the island is not in use.
-function installUpdate() {
-  if (!updater.install({ relaunch: true })) return;
-  app.quit();
+let installing = false;
+async function installUpdate() {
+  if (installing) return; // Restart clicked twice, or the idle install meanwhile
+  installing = true;
+  try {
+    if (await updater.install({ relaunch: true })) app.quit();
+  } finally {
+    installing = false;
+  }
 }
 
 function installWhenIdle() {
@@ -1005,6 +1012,12 @@ media.on('state', (s) => {
 });
 media.on('art', (a) => send('media-art', a));
 media.on('error', (e) => log('media:', e.message));
+// Music and the camera/mic dot stop while smtc.exe is down: worth a trace in island.log.
+// After it gives up it retries once a minute; those tries stay out of the log.
+media.on('exit', (code) => {
+  if (media.gaveUp) return;
+  diag.write('smtc.exe exited:', code, media.restarts >= 5 ? '(giving up; retrying every minute)' : '');
+});
 
 // ---- app -------------------------------------------------------------------
 
