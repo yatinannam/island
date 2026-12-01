@@ -352,13 +352,14 @@
       b.setAttribute('aria-pressed', String(on));
     }
     $('bg').classList.toggle('disabled', !glassAvailable);
-    // Always one line of explanation, so switching never changes the height.
+    // Glass and Solid both take two lines at 360 px, so switching never changes the
+    // height (the old Glass text took three and the flyout jumped).
     $('glassNote').textContent = !p.windowsTransparency
       ? 'Transparency effects are off in Windows, so the island is solid.'
       : p.forceSolid
         ? 'Started with --solid.'
         : glassOn
-          ? 'Hidden from screenshots and recordings. Use Solid to record it.'
+          ? 'Hidden from screenshots. Use Solid to record it.'
           : 'Shows in screenshots and recordings.';
     $('transRow').classList.toggle('disabled', !glassOn);
     for (const [id, valueId, fmt] of sliders) {
