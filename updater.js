@@ -115,24 +115,28 @@ class Updater extends EventEmitter {
     if (!res.ok || !res.body) throw new Error(`download failed (HTTP ${res.status})`);
     const part = file + '.part';
     const out = fs.createWriteStream(part);
+    // A write error (disk full, file locked) with no listener was an uncaught
+    // exception in main, and the drain wait below never returned.
+    const failed = new Promise((_, reject) => out.on('error', reject));
+    failed.catch(() => {});
     const hash = crypto.createHash('sha256');
     let got = 0, lastEmit = 0;
     try {
       const reader = res.body.getReader();
       for (;;) {
-        const { done, value } = await reader.read();
+        const { done, value } = await Promise.race([reader.read(), failed]);
         if (done) break;
         got += value.length;
         if (got > size) throw new Error('download is larger than published');
         hash.update(value);
-        if (!out.write(value)) await new Promise((r) => out.once('drain', r));
+        if (!out.write(value)) await Promise.race([new Promise((r) => out.once('drain', r)), failed]);
         const now = Date.now();
         if (now - lastEmit > 500) { lastEmit = now; this.set({ progress: got / size }); }
       }
-      await new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve())));
+      await Promise.race([new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve()))), failed]);
     } catch (e) {
       out.destroy();
-      fs.rmSync(part, { force: true });
+      remove(part);
       throw e;
     }
     if (got !== size || hash.digest('hex') !== sha256) {
