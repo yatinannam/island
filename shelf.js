@@ -110,7 +110,11 @@ class Shelf extends EventEmitter {
   // Drop items whose file is gone, e.g. moved out of the shelf into a folder.
   prune() {
     const before = this.items.length;
-    this.items = this.items.filter((i) => fs.existsSync(i.path));
+    this.items = this.items.filter((i) => {
+      if (fs.existsSync(i.path)) return true;
+      this.dispose(i); // a stored drop moved out leaves its empty folder in shelf-files
+      return false;
+    });
     if (this.items.length !== before) this.changed();
   }
 
