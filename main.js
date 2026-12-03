@@ -1041,10 +1041,21 @@ app.whenReady().then(async () => {
   refreshClaude(); // starts the hub when Claude Code is on
   ctl.path().then((exe) => { ctlExe = exe; refreshClaude(); sendSettings(); })
     .catch((e) => log('islandctl unavailable:', e.message));
-  powerMonitor.on('lock-screen', () => { screenLocked = true; updateLocked(); diag.write('lock'); });
-  powerMonitor.on('unlock-screen', () => { screenLocked = false; updateLocked(); wake('unlock'); });
-  powerMonitor.on('suspend', () => { suspended = true; updateLocked(); diag.write('suspend'); });
-  powerMonitor.on('resume', () => { suspended = false; updateLocked(); wake('resume'); });
+  // Windows sends lock-screen and unlock-screen twice, a few ms apart (island.log
+  // showed every lock and unlock doubled): drop a repeat of the same event within 1 s.
+  const power = (name, fn) => {
+    let last = 0;
+    powerMonitor.on(name, () => {
+      const now = Date.now();
+      if (now - last < 1000) return;
+      last = now;
+      fn();
+    });
+  };
+  power('lock-screen', () => { screenLocked = true; updateLocked(); diag.write('lock'); });
+  power('unlock-screen', () => { screenLocked = false; updateLocked(); wake('unlock'); });
+  power('suspend', () => { suspended = true; updateLocked(); diag.write('suspend'); });
+  power('resume', () => { suspended = false; updateLocked(); wake('resume'); });
   app.on('child-process-gone', (_e, d) => diag.write('child process gone:', d.type, d.reason, d.exitCode));
   setInterval(tick, TICK_MS);
   if (UPDATES) {
