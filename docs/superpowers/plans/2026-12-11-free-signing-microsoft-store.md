@@ -16,7 +16,7 @@
 |---|---|---|
 | Microsoft Store | Free account for individuals; Microsoft re-signs the package | **Chosen.** No reputation requirement found. |
 | SignPath Foundation | Free | Later. It wants "a certain verifiable reputation" for programs (the repo has 1 star, about 40 downloads, and is 5 weeks old), needs CI builds and MFA, and won't sign Electron's own DLLs. |
-| Azure Artifact Signing, Certum, OV | Paid | Out: Yatin wants free. Azure also excludes individuals outside the US and Canada. |
+| Azure Artifact Signing, Certum, OV | Paid | Out. |
 | Self-signed | Free | Useless: SAC needs a CA in Microsoft's Trusted Root Program. |
 
 SAC asks Microsoft's cloud about each binary. With no confident answer, it needs a signature from a trusted CA. All of island's own binaries and five of Electron's DLLs are unsigned (checked 2026-12-10).
@@ -35,6 +35,7 @@ SAC asks Microsoft's cloud about each binary. With no confident answer, it needs
 
 ## Global Constraints
 
+- No step may cost money or ask for a credit or debit card, not even for verification.
 - bun only, never npm. No new dependencies.
 - `bun run dist` and the GitHub build must behave exactly as before.
 - Store detection is `process.windowsStore === true`, read only in `edition.js`.
@@ -106,7 +107,7 @@ Throwaway work in the scratchpad, nothing committed except the results. Develope
 ### Task 4: Account, name and listing
 
 **Yatin:**
-- [ ] Sign up as an *individual* developer at https://developer.microsoft.com/en-us/store/register with a personal Microsoft account. If it asks for money, stop.
+- [ ] Sign up at https://storedeveloper.microsoft.com (*Get started for free* > *Individual developer*) with a personal Microsoft account. This is the only entry to the free flow; Partner Center, Xbox and Visual Studio links lead to the old one, which charged $19. It asks for a government ID and a selfie, and no card. If any page asks for money or a card, stop.
 - [ ] Reserve a name. `island` may be taken, and names must be unique. Send Claude the Product identity page (identity name, publisher, display name).
 
 **Claude:**
