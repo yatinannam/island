@@ -51,7 +51,7 @@ flowchart LR
 | Process or window | Role |
 |---|---|
 | **Main** (`main.js`) | Polls the cursor, opens and closes the island, switches click-through, and owns the tray, settings, shelf store, media helper, artist lookup, activity hub and updater. |
-| **Island window** (`island.html`, `preload.js`) | Frameless, transparent, always on top, `focusable: false`, `backgroundThrottling: true`, `setContentProtection(true)` in glass mode. Draws the notch on a canvas and hosts the pages. |
+| **Island window** (`island.html`, `preload.js`) | Frameless, transparent, always on top, `focusable: false`, `backgroundThrottling: true`, `setContentProtection(true)`. Draws the notch on a canvas and hosts the pages. |
 | **Settings flyout** (`settings.html`, `settings-preload.js`) | A 360 px frameless window with `backgroundMaterial: 'acrylic'`, placed like Windows' own tray flyouts. Hides when it loses focus. |
 | **`smtc.exe`** (`media/smtc.cs`) | Child process that bridges the WinRT media APIs and reports which apps use the camera and microphone. Exits when its stdin closes. |
 | **`islandctl.exe`** (`activity/islandctl.cs`) | Run by Claude Code hooks. Main also runs it briefly to read the foreground window and the Do Not Disturb state, to bring a terminal to the front, and to bring the music player forward when the song name is clicked (`activate`). |
@@ -88,7 +88,7 @@ The pages use their own springs; see [Pages and swiping](#pages-and-swiping).
 
 `backdrop-filter` has nothing to blur in a transparent window, and DWM acrylic (`backgroundMaterial`, `SetWindowCompositionAttribute`) only fills a rectangle or an aliased `SetWindowRgn` shape. island composites its own acrylic instead:
 
-1. **Exclude itself from capture.** `setContentProtection(true)` (`WDA_EXCLUDEFROMCAPTURE`, Windows 10 2004 and later) removes the window from screen capture, so it can capture what is behind it without seeing itself. As a result, the island does not appear in screenshots or recordings in glass mode.
+1. **Exclude itself from capture.** `setContentProtection(true)` (`WDA_EXCLUDEFROMCAPTURE`, Windows 10 2004 and later) removes the window from screen capture, so it can capture what is behind it without seeing itself. As a result, the island does not appear in screen sharing, screenshots or recordings. It stays on with the solid background too, so a shared screen never shows song titles or Claude Code prompts.
 2. **Capture.** `desktopCapturer` finds the screen source for the display, and the renderer opens `getUserMedia({ chromeMediaSource: 'desktop' })` at a third of the display resolution and up to 15 fps. Capture starts when the island opens or a peek shows, and stops 4 s after it closes.
 3. **Crop and blur.** For each captured frame, the window's region plus a margin of 2.5 blur radii is drawn into an offscreen canvas. There is nothing above the top of the display, so the first row is stretched upward to keep the blur solid at the edge. A second canvas applies `blur(22px × scale) saturate(1.4)`.
 4. **Composite** inside the notch path: blurred backdrop, a `luminosity` layer, a tint, the song tint (a uniform wash plus a radial glow from the artwork), 2.2% noise, and a 1 px inner hairline that skips the top edge. The *Transparency* setting thins the luminosity and tint layers.

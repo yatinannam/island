@@ -110,7 +110,7 @@ Peeks show the project folder name, the status and the tool name, and for a perm
 
 ## Known limitations
 
-- In glass mode the island does not appear in screenshots or screen recordings: it is excluded from screen capture so that it can blur what is behind it. Switch to the solid background to record it.
+- The island does not appear in screen sharing, screenshots or recordings, with either background. Glass needs this to blur what is behind it, and it keeps song titles and Claude Code prompts out of your meetings.
 - The island's window stays above fullscreen apps, fully transparent and click-through while closed, so it can open over them. Exclusive-fullscreen games are not overlaid.
 - Tested on single-display setups only.
 - The camera and mic dot is tested with the Windows Camera app and Google Meet in Chrome; other apps that use the camera and microphone through Windows should show the same way.

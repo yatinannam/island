@@ -38,7 +38,7 @@ island runs on your machine. Its only network traffic is the update check descri
 - Every `islandctl.exe` command (`hook`, `status`, `ask`) sends only to a pipe server running as the same Windows user (another user could hold the pipe name while island isn't running) and connects at identification level, so a pipe server can learn who connected but never act with the user's token. If the pipe name is taken when island starts, the island logs it and tries again on the next open.
 - Song and artist clicks send only `open-player` or an artist index. Main takes the app id and the artist from its own media state. It passes the app id to `islandctl.exe activate` as a single argument with no shell, and opens only `spotify:artist:<22 letters and digits>` or `spotify:search:<percent-encoded name>`.
 - Media commands from the renderer are validated against `^(toggle|next|prev|seek \d+)$` before reaching the helper. Shelf IPC only accepts absolute paths and known item ids; dropped blobs are size-limited (200 MB) and their names sanitized.
-- The island window is excluded from screen capture (`WDA_EXCLUDEFROMCAPTURE`) in glass mode; this is also why it does not appear in screenshots.
+- The island window is always excluded from screen capture (`WDA_EXCLUDEFROMCAPTURE`), so it does not appear in screen sharing, screenshots or recordings. The settings window is not excluded.
 
 ## Binaries
 

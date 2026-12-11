@@ -354,8 +354,8 @@
       : p.forceSolid
         ? 'Started with --solid.'
         : glassOn
-          ? 'Hidden from screenshots. Use Solid to record it.'
-          : 'Shows in screenshots and recordings.';
+          ? 'Blurs your desktop. Hidden in screen sharing.'
+          : 'Plain background. Hidden in screen sharing.';
     $('transRow').classList.toggle('disabled', !glassOn);
     for (const [id, valueId, fmt] of sliders) {
       const input = $(id);

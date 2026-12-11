@@ -203,7 +203,6 @@ function config() {
 
 function applyConfig() {
   if (!win || win.isDestroyed()) return;
-  win.setContentProtection(config().glass);
   send('config', config());
   if (isOpen && config().glass) sendCapture(current); // switched to glass while open
   sendSettings();
@@ -271,7 +270,10 @@ function createWindow() {
   // Setting the bounds again gives the requested size.
   win.setBounds(windowBounds(screen.getPrimaryDisplay()));
   win.setAlwaysOnTop(true, 'screen-saver');
-  win.setContentProtection(config().glass);
+  // Never in screen shares, screenshots or recordings. Glass needs it (it would
+  // blur its own picture); solid has it too, so a shared screen never shows song
+  // titles, project names or Claude Code's questions.
+  win.setContentProtection(true);
   // Transparent parts never block clicks. The renderer turns mouse input back
   // on while the cursor is over the shape itself.
   win.setIgnoreMouseEvents(true);
