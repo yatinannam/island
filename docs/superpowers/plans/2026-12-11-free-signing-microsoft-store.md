@@ -103,16 +103,16 @@ Not tested: dragging a file out with a real mouse, the flyout by eye, a song-nam
   - `aliasReady(file: string) -> boolean`
   - `settingsPayload().store: boolean`
 
-- [ ] **Step 1:** Write the failing tests:
+- [x] **Step 1:** Write the failing tests:
   1. `trayGuid` with `store = false` equals today's value for the same path (pin one literal); with `store = true` two different paths give the same GUID.
   2. `hookExe(p, false, l) === p`; `hookExe(p, true, 'C:\\L') === 'C:\\L\\Microsoft\\WindowsApps\\islandctl.exe'`.
   3. With hooks connected to the GitHub path, `claudeHooks.status(<alias path>) === 'other'`, and after `connect` there is one set of hooks.
   4. `aliasReady` is `false` for a missing file. Use `fs.lstatSync`: `statSync` can fail on an alias.
-- [ ] **Step 2:** Run `bun run test`. Expected: the new tests fail.
-- [ ] **Step 3:** Implement `edition.js`. Wire it in: `UPDATES` is false in the Store build; hooks use `hookExe`, while main keeps running `resources\islandctl.exe` itself; `setPromoted` and `upgradeLoginItem` are skipped; `start-with-windows-*` opens `ms-settings:startupapps`.
-- [ ] **Step 4:** In `settings.html`, `store` hides the update rows and the icon row, and shows an *Open* button instead of the Start with Windows switch. If the alias is off, the Claude Code row says: `Turn on islandctl.exe in Windows Settings > App execution aliases.`
-- [ ] **Step 5:** Run `bun run test`, then render the flyout offscreen with `store` true and false. Expected: all tests pass, and the GitHub flyout is unchanged.
-- [ ] **Step 6:** Commit.
+- [x] **Step 2:** Run `bun run test`. Expected: the new tests fail.
+- [x] **Step 3:** Implement `edition.js`. Wire it in: `UPDATES` is false in the Store build; hooks use `hookExe`, while main keeps running `resources\islandctl.exe` itself; `setPromoted` and `upgradeLoginItem` are skipped; `start-with-windows-*` opens `ms-settings:startupapps`.
+- [x] **Step 4:** In `settings.html`, `store` hides the update rows and the icon row, and shows an *Open* button instead of the Start with Windows switch. If the alias is off, the Claude Code row says: `Turn on islandctl.exe in Windows Settings > App execution aliases.`
+- [x] **Step 5:** Run `bun run test`, then render the flyout offscreen with `store` true and false. Expected: all tests pass, and the GitHub flyout is unchanged.
+- [x] **Step 6:** Commit.
 
 ### Task 3: Store package
 
@@ -120,11 +120,18 @@ Not tested: dragging a file out with a real mouse, the flyout by eye, a song-nam
 - Create: `build/store-extensions.xml` (from Task 1), `scripts/store-images.js`
 - Modify: `package.json` (`build.appx`, script `dist:store`), `CONTRIBUTING.md`
 
-- [ ] **Step 1:** `store-images.js` draws the tiles with `renderApp` from `icon.js` into `build/appx/`: StoreLogo 50x50, Square44x44Logo, Square150x150Logo, Wide310x150Logo.
-- [ ] **Step 2:** Add `build.appx`: `applicationId: "island"`, `customExtensionsPath`, and `identityName`, `publisher`, `publisherDisplayName` and `displayName` copied exactly from Partner Center (Task 4).
-- [ ] **Step 3:** `bun run dist:store` writes `dist\island-store-<version>.appx`. Register it as in Task 1 and repeat Task 1 steps 3 and 4 on the final build.
-- [ ] **Step 4:** Run `bun run dist`. Expected: the same installer name and contents as before, plus `edition.js`.
-- [ ] **Step 5:** Commit.
+- [x] **Step 1:** `store-images.js` draws the tiles with `renderApp` from `icon.js` into `build/appx/`: StoreLogo 50x50, Square44x44Logo, Square150x150Logo, Wide310x150Logo.
+- [x] **Step 2:** Add `build.appx`: `applicationId: "island"`, `customExtensionsPath`, and `identityName`, `publisher`, `publisherDisplayName` and `displayName` copied exactly from Partner Center (Task 4).
+- [x] **Step 3:** `bun run dist:store` writes `dist\island-store-<version>.appx`. Register it as in Task 1 and repeat Task 1 steps 3 and 4 on the final build.
+- [x] **Step 4:** Run `bun run dist`. Expected: the same installer name and contents as before, plus `edition.js`.
+- [x] **Step 5:** Commit.
+
+**Done 2026-12-11. Differences from the plan, and what came up:**
+- The extensions file is `store/extensions.xml`: `build/` is git-ignored.
+- The fixed tray GUID was tested first with a package at two paths: the icon appears at both, and Windows keeps one entry for it.
+- **Found while testing:** images dragged in from a browser were stored at a path other apps can't see (Windows redirects it inside a package). `shelf.js` now keeps the real path (`test/shelf.test.js`).
+- The identity fields are placeholders until Task 4. After changing them, build again and repeat a short check.
+- Checked on the final package: hidden from capture, a browser-style drop visible to other apps and deleted on Clear, a real `claude -p` question allowed from the island. The GitHub flyout is pixel-identical to before.
 
 ### Task 4: Account, name and listing
 
@@ -133,9 +140,9 @@ Not tested: dragging a file out with a real mouse, the flyout by eye, a song-nam
 - [ ] Reserve a name. `island` may be taken, and names must be unique. Send Claude the Product identity page (identity name, publisher, display name).
 
 **Claude:**
-- [ ] Write `PRIVACY.md` from SECURITY.md (the Store requires a privacy policy): what is read, that the island sends nothing, that the screen and audio stay in memory.
-- [ ] Write the listing in `docs/store-listing.md`: description, the reason for `runFullTrust`, notes for the reviewer (hover the top edge; the island is hidden from screenshots by design), and screenshots from `scripts/readme-images.js`.
-- [ ] Commit.
+- [x] Write `PRIVACY.md` from SECURITY.md (the Store requires a privacy policy): what is read, that the island sends nothing, that the screen and audio stay in memory.
+- [x] Write the listing in `docs/store-listing.md`: description, the reason for `runFullTrust`, notes for the reviewer (hover the top edge; the island is hidden from screenshots by design), and screenshots from `scripts/readme-images.js`.
+- [x] Commit.
 
 ### Task 5: Private test on a PC with SAC on (go / no-go)
 

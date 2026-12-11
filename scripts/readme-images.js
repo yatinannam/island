@@ -6,6 +6,8 @@
 //   electron scripts/readme-images.js <scene> <out.png>
 //   scenes: hero, music, shelf, claude, ask (a permission peek with Allow /
 //   Deny), peek-a, peek-b (the two halves of peeks.png), and `join <a.png> <b.png> <out.png>` to put the halves together.
+//   store-music, store-shelf, store-claude, store-ask: the same scenes as Microsoft
+//   Store screenshots (1536x800, square corners).
 //
 // One page load per process (a second load in the same process fails), so
 // each scene is its own run. Images get rounded corners so they sit as cards
@@ -18,6 +20,7 @@ const fs = require('fs');
 const ROOT = path.join(__dirname, '..');
 const Z = 2;
 const RADIUS = 24; // px at 2x
+const STORE = { w: 768, h: 400 }; // the Store wants at least 1366x768 px; taller is clamped to the screen
 // CSS size of each scene; peek halves share one wallpaper 760 wide (offset ox)
 const SCENES = {
   hero: { w: 760, h: 224 },  // at most 768 wide: offscreen windows are clamped to the screen
@@ -68,9 +71,11 @@ if (process.argv.includes('join')) {
     app.exit(0);
   });
 } else {
-  const [scene, out] = process.argv.slice(-2);
-  const S = SCENES[scene];
-  if (!S) { console.error('unknown scene', scene); process.exit(1); }
+  const [name, out] = process.argv.slice(-2);
+  const store = name.startsWith('store-');
+  const scene = name.replace(/^store-/, '');
+  const S = SCENES[scene] && store ? STORE : SCENES[scene];
+  if (!S) { console.error('unknown scene', name); process.exit(1); }
   const { w: W, h: H } = S;
   const FW = S.full || W, OX = S.ox || 0;
   const peek = scene.startsWith('peek');
@@ -221,7 +226,7 @@ if (process.argv.includes('join')) {
     await js(`document.querySelectorAll('.eq i').forEach((b, i) => { b.style.animation = 'none'; b.style.transform = 'scaleY(' + [0.55, 0.95, 0.4, 0.75][i] + ')'; }); 1`);
     await sleep(150);
     let img = crop(await w.webContents.capturePage(), W * Z, H * Z);
-    if (!peek) img = roundCorners(img, RADIUS); // halves get their corners when joined
+    if (!peek && !store) img = roundCorners(img, RADIUS); // halves get their corners when joined
     fs.writeFileSync(out, img.toPNG());
     console.log(scene, `${img.getSize().width}x${img.getSize().height}`);
     app.exit(0);

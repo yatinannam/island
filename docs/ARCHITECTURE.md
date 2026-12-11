@@ -220,6 +220,16 @@ flowchart LR
 
 For tests, `ISLAND_UPDATE_URL` can point the check at a local server (`http://127.0.0.1` or `localhost` only); downloads must then come from that server. It also enables updates in a development copy.
 
+## Microsoft Store build
+
+The same code is also packaged for the Microsoft Store (`bun run dist:store`), which signs it. `edition.js` holds what differs, decided by `process.windowsStore`. Inside a package, registry writes and new files in `%APPDATA%` are private to it, and its folder can change with every update. So in the Store build:
+
+- **Updates** come from the Store; `updater.js` never runs and its card is hidden.
+- **Start with Windows** is a startup task in the manifest (`store/extensions.xml`), off until the user turns it on. The settings row opens Windows' startup apps page.
+- **Always show icon** is hidden: the registry write would never reach Explorer. The tray GUID is the same for every version, so the choice the user makes in Windows survives updates.
+- **Claude Code hooks** run `islandctl.exe` through its app execution alias (`%LOCALAPPDATA%\Microsoft\WindowsApps\islandctl.exe`), a path that updates don't change. If the user turned the alias off, the Claude Code row says so.
+- **Stored drops** keep the path Windows redirected them to (`fs.realpathSync.native`), because other apps can't see the `%APPDATA%` one.
+
 ## Settings file
 
 `%APPDATA%\island\settings.json`, validated and clamped on load, written 400 ms after the last change.
@@ -273,7 +283,7 @@ Island window (`preload.js`, `window.island`):
 | renderer → main | `activity-review` | none: opens the island on the Claude Code page while a peek shows |
 | renderer → main | `debug` | string, logged with `ISLAND_DEBUG=1` |
 
-Settings flyout (`settings-preload.js`, `window.settings`): `settings-get` (invoke), `settings-set` (partial settings), `settings-action` (`quit`, `hide`, `pin`, `start-with-windows-on`/`-off`, `tray-shown-on`/`-off`, `shelf-clear`, `claude-on`/`-off`, `update-check`, `update-install`) and `settings-size` (the page's natural height). The main process sends `settings`, `settings-shown` and `settings-hiding`; the page fades its content out before the window hides.
+Settings flyout (`settings-preload.js`, `window.settings`): `settings-get` (invoke), `settings-set` (partial settings), `settings-action` (`quit`, `hide`, `pin`, `start-with-windows-on`/`-off`, `tray-shown-on`/`-off`, `shelf-clear`, `claude-on`/`-off`, `startup-apps` (Store build), `update-check`, `update-install`) and `settings-size` (the page's natural height). The main process sends `settings`, `settings-shown` and `settings-hiding`; the page fades its content out before the window hides.
 
 ## Repository layout
 
@@ -286,7 +296,8 @@ eq.js                     equalizer bars from system audio loopback
 activity-view.js          Claude Code peeks, page, banner and sounds
 activity-rows.js          which subagent lines show under a session (also loads in Node, for tests)
 diag-log.js               island.log: local timings around sleep and slow opens
-test/                     node --test (bun run test): islandctl, hub rules, hooks, agent lines, artist list
+edition.js                what differs in the Microsoft Store build
+test/                     node --test (bun run test): islandctl, hub rules, hooks, agent lines, artist list, shelf, Store build
 activity/hub.js           Claude Code sessions and peek rules (main process, named pipe)
 activity/claude-hooks.js  the Claude Code switch: island's hooks and status line wrapper in Claude Code's settings
 activity/helper.js        compiles and runs islandctl.exe
@@ -301,6 +312,7 @@ tray-visibility.js        keeps the tray icon on the taskbar
 media/smtc.cs             WinRT media bridge and camera/mic watcher (C# 5)
 media/helper.js           compiles, starts and reads smtc.exe
 media/artists.js          artist name -> Spotify ID lookup in artists.tsv
-scripts/                  build-helper.js, make-icon.js, build-artists.js, readme-images.js
+scripts/                  build-helper.js, make-icon.js, build-artists.js, readme-images.js, store-images.js (tiles), png.js
+store/extensions.xml      Store package: islandctl.exe's alias and the startup task
 docs/                     this file and the README images
 ```

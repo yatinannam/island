@@ -75,7 +75,7 @@ foreach ($s in 'hero', 'music', 'shelf', 'claude', 'ask', 'peek-a', 'peek-b') { 
 & $electron scripts\readme-images.js join "$env:TEMP\peek-a.png" "$env:TEMP\peek-b.png" docs\images\peeks.png
 ```
 
-Then copy `hero`, `music`, `shelf` and `claude` (as `claude-code.png`) into `docs/images`.
+Then copy `hero`, `music`, `shelf` and `claude` (as `claude-code.png`) into `docs/images`. The scenes `store-music`, `store-shelf`, `store-ask` and `store-claude` are the Microsoft Store screenshots.
 
 Before opening a PR, check by hand: hover open/close, play/pause/next/seek (click and drag), page swipes (touchpad, both directions, and mouse wheel) and dots, the Claude Code switch on and off, drop in from Explorer, drag out (single, multi-select, drag all), double-click to open, settings flyout, and glass vs. solid. Say in the PR which of these you tested and which you could not.
 
@@ -91,6 +91,8 @@ Before opening a PR, check by hand: hover open/close, play/pause/next/seek (clic
 2. `bun run dist` → `dist/island-setup-<version>.exe`. It runs `scripts/build-helper.js` (compiles `smtc.exe` and `islandctl.exe` with the in-box `csc.exe`), `scripts/make-icon.js` (`build/icon.ico` and `build/icon.png` from `icon.js`, with a small built-in PNG/ICO encoder), `scripts/build-artists.js --max-age-days 30` (refreshes `media/artists.tsv` from the newest MusicBrainz dump when the list is older than 30 days; keeps the old list if the download fails, stops the build if there is none), and `electron-builder --win nsis` (no native modules; both helpers and the artist list added through `extraResources`; a one-click, per-user NSIS installer).
 3. `Get-FileHash dist\island-setup-<version>.exe -Algorithm SHA256`.
 4. `gh release create v<version> dist/island-setup-<version>.exe --title "island <version>" --notes "<changes + SHA-256>"`.
+
+For the Microsoft Store, `bun run dist:store` → `dist/island-store-<version>.appx` (unsigned; the Store signs it). Upload it in Partner Center; the texts and answers are in [docs/store-listing.md](docs/store-listing.md). The identity fields under `build.appx` in `package.json` must match the product's *Product identity* page exactly. To try the package locally, turn on Developer Mode, unpack the `.appx` with `makeappx unpack` and run `Add-AppxPackage -Register <folder>\AppxManifest.xml`; remove it with `Remove-AppxPackage`.
 
 Installed copies update themselves from this release within about 6 hours, so the names matter: the tag must be `v<version>` and the asset `island-setup-<version>.exe`, published as a full release (drafts and prereleases are ignored). Before publishing, test the update path against a local fake release (`ISLAND_UPDATE_URL`, see [Updates](docs/ARCHITECTURE.md#updates)): install the previous version, offer it the new installer, and check that *Restart* installs it and island starts again.
 

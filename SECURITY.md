@@ -40,6 +40,10 @@ island runs on your machine. Its only network traffic is the update check descri
 - Media commands from the renderer are validated against `^(toggle|next|prev|seek \d+)$` before reaching the helper. Shelf IPC only accepts absolute paths and known item ids; dropped blobs are size-limited (200 MB) and their names sanitized.
 - The island window is always excluded from screen capture (`WDA_EXCLUDEFROMCAPTURE`), so it does not appear in screen sharing, screenshots or recordings. The settings window is not excluded.
 
+## Microsoft Store build
+
+The Store package makes no network requests of its own (no update check) and writes no registry values that reach the system. Its Claude Code hooks run `islandctl.exe` through an app execution alias in `%LOCALAPPDATA%\Microsoft\WindowsApps`. Everything else in the table above applies to it too.
+
 ## Binaries
 
 Releases are **not code-signed**. Automatic updates verify the download against GitHub's published SHA-256, which protects against corrupted or swapped files in transit, not against a compromised GitHub account; code signing would add that. Verify the installer's SHA-256 against the value in the release notes before running it, or build it yourself from source (`bun run dist`, see [CONTRIBUTING.md](CONTRIBUTING.md)).
