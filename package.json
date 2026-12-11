@@ -2,7 +2,7 @@
   "name": "island",
   "productName": "island",
   "version": "0.8.4",
-  "description": "A Mac-style island for Windows: music and a file shelf at the top of your screen",
+  "description": "A glass island at the top of your screen: music, a file shelf and more",
   "author": "yatinannam",
   "license": "MIT",
   "main": "main.js",
@@ -12,7 +12,8 @@
     "quit": "electron . --quit",
     "test": "node --test \"test/*.test.js\"",
     "artists": "node scripts/build-artists.js",
-    "dist": "node scripts/build-helper.js && node scripts/make-icon.js && node scripts/build-artists.js --max-age-days 30 && electron-builder --win nsis"
+    "dist": "node scripts/build-helper.js && node scripts/make-icon.js && node scripts/build-artists.js --max-age-days 30 && electron-builder --win nsis",
+    "dist:store": "node scripts/build-helper.js && node scripts/make-icon.js && node scripts/store-images.js && node scripts/build-artists.js --max-age-days 30 && electron-builder --win appx"
   },
   "devDependencies": {
     "electron": "^45.5.0",
@@ -42,6 +43,7 @@
       "settings.js",
       "updater.js",
       "diag-log.js",
+      "edition.js",
       "shelf.js",
       "icon.js",
       "tray-visibility.js",
@@ -68,6 +70,17 @@
       "createStartMenuShortcut": true,
       "shortcutName": "island",
       "artifactName": "island-setup-${version}.${ext}"
+    },
+    "appx": {
+      "identityName": "yatinannam.island",
+      "applicationId": "island",
+      "displayName": "island",
+      "publisherDisplayName": "yatinannam",
+      "backgroundColor": "transparent",
+      "minVersion": "10.0.19041.0",
+      "maxVersionTested": "10.0.26100.0",
+      "customExtensionsPath": "store/extensions.xml",
+      "artifactName": "island-store-${version}.${ext}"
     }
   }
 }

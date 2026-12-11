@@ -1,0 +1,10 @@
+<!-- islandctl.exe's alias: a path for Claude Code's hooks that stays the same across updates (edition.js) -->
+<uap3:Extension xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3" Category="windows.appExecutionAlias" Executable="app\resources\islandctl.exe" EntryPoint="Windows.FullTrustApplication">
+  <uap3:AppExecutionAlias>
+    <desktop:ExecutionAlias Alias="islandctl.exe" />
+  </uap3:AppExecutionAlias>
+</uap3:Extension>
+<!-- Start with Windows: off until the user turns it on in Windows' startup apps -->
+<desktop:Extension Category="windows.startupTask" Executable="app\island.exe" EntryPoint="Windows.FullTrustApplication">
+  <desktop:StartupTask TaskId="island" Enabled="false" DisplayName="island" />
+</desktop:Extension>
