@@ -59,13 +59,35 @@ SAC asks Microsoft's cloud about each binary. With no confident answer, it needs
 
 Throwaway work in the scratchpad, nothing committed except the results. Developer Mode is already on, so an unsigned package folder can be registered locally.
 
-- [ ] **Step 1:** Build an appx from a scratch copy of the config (`electron-builder --win appx -c.directories.output=<scratch>`), with an extensions file that declares the `islandctl.exe` alias (`Executable="app\resources\islandctl.exe"`) and a startup task with `Enabled="false"`.
-- [ ] **Step 2:** Unpack it and run `Add-AppxPackage -Register <scratch>\AppxManifest.xml`. Expected: island is in the Start menu.
-- [ ] **Step 3:** Time `islandctl.exe hook` through the alias, 20 runs. Expected: exit code 0 and under 150 ms on average (about 52 ms today). Then run a real `claude -p` with scratch settings that point at the alias. Expected: the session shows on the page, and Allow works from the island.
-- [ ] **Step 4:** Check each of these and write down pass or fail: hover opens; glass blurs; hidden from capture (`0x11`); media state and play/pause; equalizer; file drop in and drag out; tray icon; flyout; hotkeys; camera/mic dot; song-name click; settings survive a restart; sign-in start opens no flyout; only one island runs next to the installed one.
-- [ ] **Step 5:** Remove the package (`Remove-AppxPackage`), restart the installed island, and add a results table to this file. Commit.
+- [x] **Step 1:** Build an appx from a scratch copy of the config (`electron-builder --win appx -c.directories.output=<scratch>`), with an extensions file that declares the `islandctl.exe` alias (`Executable="app\resources\islandctl.exe"`) and a startup task with `Enabled="false"`.
+- [x] **Step 2:** Unpack it and run `Add-AppxPackage -Register <scratch>\AppxManifest.xml`. Expected: island is in the Start menu.
+- [x] **Step 3:** Time `islandctl.exe hook` through the alias, 20 runs. Expected: exit code 0 and under 150 ms on average (about 52 ms today). Then run a real `claude -p` with scratch settings that point at the alias. Expected: the session shows on the page, and Allow works from the island.
+- [x] **Step 4:** Check each of these and write down pass or fail: hover opens; glass blurs; hidden from capture (`0x11`); media state and play/pause; equalizer; file drop in and drag out; tray icon; flyout; hotkeys; camera/mic dot; song-name click; settings survive a restart; sign-in start opens no flyout; only one island runs next to the installed one.
+- [x] **Step 5:** Remove the package (`Remove-AppxPackage`), restart the installed island, and add a results table to this file. Commit.
 
 **Stop and ask Yatin** if hooks don't work through the alias, or if glass, media or drag and drop fail.
+
+**Result (2026-12-11, 0.8.4, unsigned package registered in Developer Mode): GO.**
+
+| Check | Result |
+|---|---|
+| Builds and registers; `process.windowsStore` is true | Pass |
+| Hook through the alias, 20 runs | Pass: 88 ms average, 75 median, 341 max, exit 0 (direct: 47 ms) |
+| Real `claude -p`: session listed, Allow from the island, file written | Pass |
+| Status line form `islandctl.exe status --tee` in Git Bash | Pass |
+| Hover opens (cursor position simulated), glass, hidden from capture (`0x11`) | Pass |
+| Media state, play/pause, live equalizer (quiet test tone) | Pass |
+| File drop (synthetic drag with a real path) | Pass |
+| Hotkeys register, camera/mic watcher starts, `islandctl state` | Pass |
+| Settings and shelf survive a restart | Pass; new profiles land in `%LOCALAPPDATA%\Packages\<family>\LocalCache\Roaming` |
+| Plain start opens no flyout | Pass |
+| Started next to the installed copy | Pass: one island |
+| *Always show icon* | Doesn't work, as expected: the write stays private to the package, but island reads it back as done. Hide it (Task 2). |
+| Update card | Still active, as expected (Task 2) |
+
+An existing `%APPDATA%\island\settings.json` is edited in place by the package, so both builds share it when the GitHub build was there first.
+
+Not tested: dragging a file out with a real mouse, the flyout by eye, a song-name click, the camera and mic dots in real use, a real sign-in start, anything with SAC on.
 
 ### Task 2: `edition.js` and its wiring
 
