@@ -78,10 +78,13 @@ class Shelf extends EventEmitter {
     const safe = String(name || 'file').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 120) || 'file';
     const id = crypto.randomUUID();
     const dir = path.join(this.tempDir, id);
-    const p = path.join(dir, safe);
+    let p = path.join(dir, safe);
     try {
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(p, Buffer.from(bytes));
+      // In the Store package Windows puts new %APPDATA% files in a private folder:
+      // only this path works for the app the file is dragged to or opened with.
+      p = fs.realpathSync.native(p);
     } catch (e) {
       console.warn('[island] could not store dropped data:', e.message);
       return false;
@@ -126,9 +129,8 @@ class Shelf extends EventEmitter {
   // Only ever deletes files we created ourselves, never the user's originals.
   dispose(item) {
     if (!item.temp) return;
-    const dir = path.dirname(item.path);
-    if (path.dirname(dir) !== this.tempDir) return;
-    fs.rm(dir, { recursive: true, force: true }, () => {});
+    if (!/^[0-9a-f-]{36}$/.test(item.id) || path.basename(path.dirname(item.path)) !== item.id) return;
+    fs.rm(path.join(this.tempDir, item.id), { recursive: true, force: true }, () => {});
   }
 }
 
