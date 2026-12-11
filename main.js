@@ -25,6 +25,7 @@ const { Ctl } = require('./activity/helper');
 const claudeHooks = require('./activity/claude-hooks');
 const { Updater } = require('./updater');
 const { DiagLog } = require('./diag-log');
+const edition = require('./edition');
 
 // Expanded island shape, in DIP. Must match --w / --h / --shelf-h in island.html.
 const SHAPE_W = 380;
@@ -107,10 +108,15 @@ let lastTickAt = 0;
 let openAskedAt = 0;        // when main sent the last open
 const wake = (what) => { wokeAt = Date.now(); diag.write(what); };
 
+// The Microsoft Store package (edition.js): no updater, no registry writes.
+const STORE = edition.isStore();
+
 // Live activities: Claude Code sessions reported by islandctl.exe hooks.
 // Packaged: islandctl.exe ships in resources. Development: compiled on first run.
 const ctl = new Ctl({ exe: app.isPackaged ? path.join(process.resourcesPath, 'islandctl.exe') : null });
-let ctlExe = null;          // resolved path, for the Claude Code hooks
+let hookExe = null;         // islandctl.exe as Claude Code's hooks run it, once located
+// Store build: the user can turn the alias off in Windows; hooks can't run without it.
+const aliasOff = () => STORE && !!hookExe && !edition.aliasReady(hookExe);
 let claudeError = '';       // last connect/disconnect failure, shown in settings
 // Whether island's hooks are in Claude Code's settings: 'on', 'other' (another
 // copy of island), 'partial' or 'off'. Claude Code is "on" in island when they
@@ -121,8 +127,9 @@ let peek = null;            // the peek showing, from hub
 let peekDisplay = null;
 
 // Updates from GitHub Releases (updater.js). Only the installed app updates
-// itself; a development copy only with ISLAND_UPDATE_URL (a local test server).
-const UPDATES = app.isPackaged || !!process.env.ISLAND_UPDATE_URL;
+// itself; a development copy only with ISLAND_UPDATE_URL (a local test server),
+// and the Store package never: the Store updates it.
+const UPDATES = !STORE && (app.isPackaged || !!process.env.ISLAND_UPDATE_URL);
 const UPDATE_EVERY_MS = 6 * 60 * 60 * 1000;
 const UPDATE_IDLE_S = 10 * 60;   // installs on its own after this long without input
 const updater = new Updater({
@@ -414,12 +421,12 @@ function sendActivity() {
 let jumpKey = null;         // null, 'ours', or 'taken' (another app has it; not retried)
 function refreshClaude() {
   const was = claudeStatus;
-  claudeStatus = claudeHooks.status(ctlExe);
+  claudeStatus = claudeHooks.status(hookExe);
   // Connected by an older island: add the hooks added since (SubagentStart).
-  if (ctlExe && claudeStatus === 'partial') {
+  if (hookExe && claudeStatus === 'partial') {
     try {
-      if (claudeHooks.upgrade(ctlExe)) {
-        claudeStatus = claudeHooks.status(ctlExe);
+      if (claudeHooks.upgrade(hookExe)) {
+        claudeStatus = claudeHooks.status(hookExe);
         log('claude hooks upgraded:', claudeStatus);
         diag.write('claude hooks upgraded:', claudeStatus);
       }
@@ -537,6 +544,7 @@ function loginItem(login = true) {
 // item as on when the registry value matches path and args exactly, so an old
 // one read as off: rewrite it in the new form.
 function upgradeLoginItem() {
+  if (STORE) return; // a startup task in its manifest, switched in Windows' settings
   if (app.getLoginItemSettings(loginItem()).openAtLogin) return;
   if (!app.getLoginItemSettings(loginItem(false)).openAtLogin) return;
   app.setLoginItemSettings({ ...loginItem(), openAtLogin: true });
@@ -548,7 +556,8 @@ function settingsPayload() {
   try { accent = '#' + systemPreferences.getAccentColor().slice(0, 6); } catch {}
   return {
     values: settings.values,
-    startWithWindows: app.getLoginItemSettings(loginItem()).openAtLogin,
+    store: STORE,
+    startWithWindows: !STORE && app.getLoginItemSettings(loginItem()).openAtLogin,
     trayShown,
     windowsTransparency: theme.transparency,
     forceSolid,
@@ -558,7 +567,8 @@ function settingsPayload() {
     version: app.getVersion(),
     claude: {
       status: claudeStatus,
-      available: !!ctlExe,
+      available: !!hookExe,
+      aliasOff: aliasOff(),
       installed: claudeHooks.installed(),
       error: claudeError,
     },
@@ -657,6 +667,7 @@ function placeSettings() {
 // Windows settings, so re-read it each time the flyout opens.
 let trayShown = false;
 async function refreshTrayShown() {
+  if (STORE) return;
   trayShown = await isPromoted(TRAY_GUID);
   sendSettings();
 }
@@ -709,15 +720,8 @@ function preview() {
 // ---- tray ------------------------------------------------------------------
 
 // A stable GUID lets Windows recognise the icon across restarts, so its
-// "always show" choice sticks. While unsigned, Windows ties a GUID to one
-// exe path, so derive it from the path: the dev copy, a test build and the
-// installed app each get their own, and the same one every run.
-function guidForPath(p) {
-  const h = require('crypto').createHash('sha1').update(`island-tray:${p.toLowerCase()}`).digest('hex');
-  const variant = (8 | (parseInt(h[16], 16) & 3)).toString(16);
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
-}
-const TRAY_GUID = guidForPath(process.execPath);
+// "always show" choice sticks (how it is made: edition.js).
+const TRAY_GUID = edition.trayGuid(process.execPath, STORE);
 
 function trayTooltip() {
   const m = media.state;
@@ -742,8 +746,9 @@ function createTray() {
   ]);
   tray.on('right-click', () => tray.popUpContextMenu(menu()));
   // Show the icon on the taskbar instead of the ^ overflow, once. After
-  // that it's the user's call, from our settings or Windows' own.
-  if (!settings.values.trayPromotedGuids.includes(TRAY_GUID)) {
+  // that it's the user's call, from our settings or Windows' own. The Store
+  // package can't: its registry writes never reach Explorer.
+  if (!STORE && !settings.values.trayPromotedGuids.includes(TRAY_GUID)) {
     setPromoted(TRAY_GUID, true).then((ok) => {
       log('tray promoted:', ok, TRAY_GUID);
       if (ok) {
@@ -941,9 +946,14 @@ ipcMain.on('settings-action', (_e, action) => {
     else togglePinned();
     sendSettings();
   } else if (action === 'start-with-windows-on' || action === 'start-with-windows-off') {
+    if (STORE) return;
     app.setLoginItemSettings({ ...loginItem(), openAtLogin: action.endsWith('-on') });
     sendSettings();
+  } else if (action === 'startup-apps') {
+    // Store build: Windows owns the startup task's switch
+    shell.openExternal('ms-settings:startupapps').catch((e) => log('startup settings:', e.message));
   } else if (action === 'tray-shown-on' || action === 'tray-shown-off') {
+    if (STORE) return;
     setPromoted(TRAY_GUID, action.endsWith('-on')).then(refreshTrayShown);
   } else if (action === 'shelf-clear') {
     shelf.clear();
@@ -951,9 +961,9 @@ ipcMain.on('settings-action', (_e, action) => {
     if (UPDATES) updater.check();
   } else if (action === 'update-install') {
     installUpdate();
-  } else if ((action === 'claude-on' && ctlExe) || action === 'claude-off') {
+  } else if ((action === 'claude-on' && hookExe && !aliasOff()) || action === 'claude-off') {
     try {
-      if (action === 'claude-on') claudeHooks.connect(ctlExe);
+      if (action === 'claude-on') claudeHooks.connect(hookExe);
       else claudeHooks.disconnect();
       claudeError = '';
       log('claude hooks', action);
@@ -1026,12 +1036,12 @@ media.on('exit', (code) => {
 app.whenReady().then(async () => {
   // `--start-with-windows on|off`: set the login item for this exe (scripts, installs).
   const sww = process.argv.indexOf('--start-with-windows');
-  if (sww >= 0 && ['on', 'off'].includes(process.argv[sww + 1])) {
+  if (!STORE && sww >= 0 && ['on', 'off'].includes(process.argv[sww + 1])) {
     app.setLoginItemSettings({ ...loginItem(), openAtLogin: process.argv[sww + 1] === 'on' });
   }
   upgradeLoginItem();
   diag.write('start', app.getVersion(), app.isPackaged ? 'installed' : 'dev',
-    process.argv.includes('--login') ? 'at sign-in' : '');
+    process.argv.includes('--login') ? 'at sign-in' : '', STORE ? 'from the Store' : '');
   settings.load();
   shelf.load();
   theme = await readTheme();
@@ -1041,7 +1051,11 @@ app.whenReady().then(async () => {
   if (process.argv.includes('--settings')) settingsWin.webContents.once('did-finish-load', () => setTimeout(showSettings, 300));
   media.start();
   refreshClaude(); // starts the hub when Claude Code is on
-  ctl.path().then((exe) => { ctlExe = exe; refreshClaude(); sendSettings(); })
+  ctl.path().then((exe) => {
+    hookExe = edition.hookExe(exe, STORE, process.env.LOCALAPPDATA || path.join(app.getPath('home'), 'AppData', 'Local'));
+    refreshClaude();
+    sendSettings();
+  })
     .catch((e) => log('islandctl unavailable:', e.message));
   // Windows sends lock-screen and unlock-screen twice, a few ms apart (island.log
   // showed every lock and unlock doubled): drop a repeat of the same event within 1 s.

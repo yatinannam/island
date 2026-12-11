@@ -219,8 +219,9 @@
         <span class="text">Start with Windows</span>
         <span class="state" id="startupState"></span>
         <button class="switch" id="startup" role="switch" aria-label="Start with Windows"></button>
+        <button class="btn" id="startupOpen" title="Opens Windows’ list of startup apps; island is in it" aria-label="Start with Windows: open Windows settings" hidden>Open</button>
       </div>
-      <div class="row">
+      <div class="row" id="trayShownRow">
         <span class="text">Always show icon on taskbar</span>
         <span class="state" id="trayShownState"></span>
         <button class="switch" id="trayShown" role="switch" aria-label="Always show icon on taskbar"></button>
@@ -276,7 +277,7 @@
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" id="updateCard">
       <div class="row">
         <div class="text">
           <div id="updateTitle">Updates</div>
@@ -363,6 +364,13 @@
       $(valueId).textContent = fmt(Number(input.value));
       paintSlider(input);
     }
+    // The Microsoft Store build: the Store updates it, Windows has the switch for
+    // starting at sign-in, and it can't move its own tray icon.
+    const store = !!p.store;
+    $('startup').hidden = $('startupState').hidden = store;
+    $('startupOpen').hidden = !store;
+    $('trayShownRow').hidden = store;
+    $('updateCard').hidden = store;
     setSwitch('startup', p.startWithWindows);
     setSwitch('trayShown', p.trayShown);
     setSwitch('privacyDot', v.privacyDot);
@@ -379,7 +387,7 @@
     const c = p.claude || { status: 'off', available: false, installed: false, error: '' };
     const on = c.status !== 'off';
     setSwitch('claude', on);
-    $('claudeRow').classList.toggle('disabled', on ? false : !c.available || !c.installed);
+    $('claudeRow').classList.toggle('disabled', on ? false : !c.available || !c.installed || !!c.aliasOff);
     $('claudeSoundRow').hidden = !on;
     $('claudeUsageRow').hidden = !on;
     for (const b of $('usagePos').children) {
@@ -389,15 +397,17 @@
     }
     $('claudeNote').textContent = c.error
       ? `Could not change Claude Code’s settings: ${c.error}`
-      : c.status === 'on'
-        ? 'On the island. Ctrl+Alt+J goes to the one that needs you.'
-        : c.status === 'other'
-          ? 'Connected to another copy of island. Turn off and on to use this one.'
-          : c.status === 'partial'
-            ? 'Some of island’s hooks are missing. Turn off and on to add them.'
-            : !c.installed
-              ? 'Claude Code is not installed on this PC.'
-              : 'Your sessions on the island. Adds hooks to Claude Code’s settings.';
+      : c.aliasOff && c.installed
+        ? 'Turn on islandctl.exe in Windows Settings > App execution aliases.'
+        : c.status === 'on'
+          ? 'On the island. Ctrl+Alt+J goes to the one that needs you.'
+          : c.status === 'other'
+            ? 'Connected to another copy of island. Turn off and on to use this one.'
+            : c.status === 'partial'
+              ? 'Some of island’s hooks are missing. Turn off and on to add them.'
+              : !c.installed
+                ? 'Claude Code is not installed on this PC.'
+                : 'Your sessions on the island. Adds hooks to Claude Code’s settings.';
     setSwitch('claudeSound', v.claudeSound);
     renderUpdate(p.update || { status: 'idle', enabled: false }, v, p.version || '');
     reportSize();
@@ -450,6 +460,7 @@
   $('startup').addEventListener('click', () => {
     window.settings.action(state && state.startWithWindows ? 'start-with-windows-off' : 'start-with-windows-on');
   });
+  $('startupOpen').addEventListener('click', () => window.settings.action('startup-apps'));
   $('trayShown').addEventListener('click', () => {
     window.settings.action(state && state.trayShown ? 'tray-shown-off' : 'tray-shown-on');
   });
