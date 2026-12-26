@@ -22,7 +22,7 @@ class DropletTab {
 
   // The tab was clicked.
   async show() {
-    if (this.starting) return; // clicked again: the start goes on, and closes ours when it is up
+    if (this.starting) { this.clicked = true; return; } // clicked again: the start goes on, and closes ours when it is up
     if (this.gone()) return;
     const mine = ++this.attempt;
     const running = await this.ctx.running();
@@ -39,6 +39,7 @@ class DropletTab {
     if (this.starting || this.gone()) return;
     const mine = ++this.attempt;
     this.starting = true;
+    this.clicked = false;     // the tab, meanwhile
     this.ctx.changed();
     let up = false;
     if (await this.ctx.open()) {
@@ -50,6 +51,7 @@ class DropletTab {
     }
     if (mine !== this.attempt) return;
     this.starting = false;
+    if (up && this.clicked) await this.ctx.open(); // that click kept the focus here: hand it over
     if (up) this.ctx.hide();
     else this.ctx.changed();
   }

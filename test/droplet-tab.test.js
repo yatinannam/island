@@ -60,8 +60,26 @@ test('the tab clicked again while it starts: the start goes on, and never sticks
     assert.strictEqual(tab.starting, true);
     d.running = comesUp;
     await pass(10500);
-    assert.deepStrictEqual([tab.starting, d.opened, d.hidden], [false, 1, comesUp ? 1 : 0], `comes up: ${comesUp}`);
+    assert.deepStrictEqual([tab.starting, d.opened, d.hidden], [false, comesUp ? 2 : 1, comesUp ? 1 : 0], `comes up: ${comesUp}`);
   }
+});
+
+test('the tab clicked again while it starts took the focus: droplet gets it back', async (t) => {
+  const { d, tab, pass } = make(t);
+  await tab.show();
+  tab.start();
+  await pass(1000);
+  await tab.show();
+  d.running = true;
+  await pass(4000);
+  assert.deepStrictEqual([d.opened, d.hidden, tab.starting], [2, 1, false]);
+  tab.reset();
+  d.running = false;
+  tab.start(); // the click is forgotten by the next start
+  await pass(1000);
+  d.running = true;
+  await pass(4000);
+  assert.strictEqual(d.opened, 3);
 });
 
 test('not installed, or removed since: back to our own tab, nothing is opened', async (t) => {
