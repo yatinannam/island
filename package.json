@@ -48,6 +48,7 @@
       "diag-log.js",
       "edition.js",
       "link.js",
+      "droplet-tab.js",
       "shelf.js",
       "icon.js",
       "tray-visibility.js",

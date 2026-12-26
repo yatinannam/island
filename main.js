@@ -26,6 +26,7 @@ const { Hub } = require('./activity/hub');
 const { Ctl } = require('./activity/helper');
 const claudeHooks = require('./activity/claude-hooks');
 const droplet = require('./activity/droplet');
+const { DropletTab } = require('./droplet-tab');
 const { Updater } = require('./updater');
 const { DiagLog } = require('./diag-log');
 const edition = require('./edition');
@@ -616,29 +617,20 @@ function settingsPayload() {
       error: claudeError,
     },
     update: { ...updater.state, enabled: UPDATES },
-    tab: settingsTab,
-    droplet: { installed: dropletInstalled, starting: dropletStarting },
+    tab: dropletTab.tab,
+    droplet: { installed: dropletInstalled, starting: dropletTab.starting },
   };
 }
 
 // ---- the Control Center tab (droplet) ------------------------------------------
 
-// droplet has its own settings. While it runs, the tab opens them in this very
-// place and ours close, so the two feel like one window; the tab's page is only
-// for when it is not installed, or off.
-let settingsTab = 'island';     // or 'droplet'
-let dropletStarting = false;    // switched on here, not up yet
-let dropletTry = 0;             // which tab click or start is the current one
-
-async function openDropletTab() {
-  const mine = ++dropletTry;
-  refreshPipe(); // installed or removed since the flyout opened?
-  const running = dropletInstalled && await ctl.running(droplet.EXE);
-  if (mine !== dropletTry) return; // closed, or another tab picked, meanwhile
-  if (running && await openDropletSettings()) { setTimeout(hideSettings, 150); return; }
-  settingsTab = 'droplet';
-  sendSettings();
-}
+const dropletTab = new DropletTab({
+  installed: () => { refreshPipe(); return dropletInstalled; }, // installed or removed since the flyout opened?
+  running: () => ctl.running(droplet.EXE),
+  open: openDropletSettings,
+  changed: () => sendSettings(),
+  hide: () => hideSettings(),
+});
 
 async function openDropletSettings() {
   const { x, y } = settingsWin.getContentBounds();
@@ -649,35 +641,6 @@ async function openDropletSettings() {
     log('droplet link failed:', e.message);
     return false;
   }
-}
-
-// The switch: droplet's link starts it and shows its settings here. Ours close
-// when those take the focus, at the latest a moment after droplet is up. If it
-// never comes up, the switch goes back to off.
-async function startDroplet() {
-  if (dropletStarting) return;
-  const mine = ++dropletTry;
-  dropletStarting = true;
-  sendSettings();
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  let up = false;
-  if (await openDropletSettings()) {
-    for (let i = 0; i < 20 && !up && mine === dropletTry; i++) {
-      await wait(500);
-      up = await ctl.running(droplet.EXE);
-    }
-    if (up) await wait(2500); // its window comes about a second after its process
-  }
-  if (mine !== dropletTry) return;
-  dropletStarting = false;
-  if (up) hideSettings();
-  else sendSettings();
-}
-
-function resetDropletTab() {
-  dropletTry++;
-  dropletStarting = false;
-  settingsTab = 'island';
 }
 
 // ---- updates ---------------------------------------------------------------
@@ -789,7 +752,7 @@ async function refreshTrayShown() {
 // at: where a link wants its top left corner; without, next to the tray.
 function showSettings(at = null) {
   settingsAt = at;
-  resetDropletTab();
+  dropletTab.reset();
   if (!settingsWin || settingsWin.isDestroyed()) createSettingsWindow();
   clearTimeout(settingsHideTimer); // shown again while fading out
   settingsHideTimer = null;
@@ -815,7 +778,7 @@ function hideSettings() {
   settingsHideTimer = setTimeout(() => {
     settingsHideTimer = null;
     settingsAt = null;
-    resetDropletTab();
+    dropletTab.reset();
     sendSettings(); // hidden: the next open starts on our own tab
     if (settingsWin && !settingsWin.isDestroyed()) settingsWin.hide();
   }, SETTINGS_FADE_OUT_MS);
@@ -1105,12 +1068,12 @@ ipcMain.on('settings-action', (_e, action) => {
   } else if (action === 'shelf-clear') {
     shelf.clear();
   } else if (action === 'tab-island') {
-    resetDropletTab();
+    dropletTab.reset();
     sendSettings();
   } else if (action === 'tab-droplet') {
-    openDropletTab();
+    dropletTab.show();
   } else if (action === 'droplet-on') {
-    if (droplet.installed(app)) startDroplet();
+    if (droplet.installed(app)) dropletTab.start();
   } else if (action === 'droplet-install') {
     shell.openExternal(droplet.DOWNLOAD_PAGE).catch((e) => log('droplet page:', e.message));
   } else if (action === 'update-check') {
