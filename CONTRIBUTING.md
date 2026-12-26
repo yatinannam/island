@@ -29,9 +29,10 @@ Artist names open Spotify's search until `media/artists.tsv` exists. `bun run ar
 
 ## Testing
 
-There is no automated UI test suite yet; changes are verified on a real Windows desktop.
+Most of the UI has no automated tests yet; changes are verified on a real Windows desktop.
 
-- `bun run test` runs the unit tests (islandctl, Claude Code rules and hooks, the artist list and its build rules, the camera/mic watcher with a fake input, settings), and `node --check` every JS file you touched.
+- `bun run test` runs the unit tests (islandctl, Claude Code rules and hooks, the artist list and its build rules, the camera/mic watcher with a fake input, settings) and a few scenes of the real pages in an offscreen window (`test/pages.test.js`; skipped until the Electron binary is there), and `node --check` every JS file you touched.
+- `node_modules\electron\dist\electron.exe test\pages\harness.js <scene> <out.json> <empty folder>` runs one of those scenes alone; `PAGES_SHOTS=<folder>` saves its pictures, `PAGES_ROOT=<folder>` takes the pages from another checkout, to compare.
 - `ISLAND_DEBUG=1` logs open/close (with cursor coordinates), presses on the island, media state and shelf events to stdout.
 - `ISLAND_SHOT=out.png bun run dev` saves a capture of the island page 1.8 s after opening. In glass mode the island is excluded from normal screenshots, so composite this capture over a screenshot of the region behind it to see the real result.
 - `ISLAND_CSS="..."` injects CSS into the island page, e.g. to force a state for a screenshot.
@@ -40,6 +41,8 @@ There is no automated UI test suite yet; changes are verified on a real Windows 
 - `CLAUDE_CONFIG_DIR=<empty folder>` makes island treat that folder as Claude Code's config, so the Claude Code switch can be tested without touching `~/.claude`.
 - Permission answers end to end, without your own Claude settings: connect the switch with a scratch `CLAUDE_CONFIG_DIR`, then run `claude -p "<ask it to run a command>" --setting-sources project,local --settings <scratch>\settings.json --permission-mode default` (unset `CLAUDECODE`; excluding user settings keeps your own hooks out). `-p` sends no `permission_prompt` notification, so the question shows on the Claude Code page, and as a peek after 8 s. A fake question needs no Claude at all: pipe a `PermissionRequest` hook JSON into `activity\bin\islandctl.exe ask` from a process that stays alive while it waits (islandctl treats its first non-shell ancestor as the Claude process). `ISLAND_PIPE=\\.\pipe\<name>` points islandctl at another pipe.
 - Plan usage: pipe Claude Code's status line JSON (with `rate_limits.five_hour` / `seven_day`) into `activity\bin\islandctl.exe status --tee`; it prints the same input back.
+- droplet's events without droplet: write a line as in `test/droplet.test.js` to the pipe. With droplet installed, its `resources\ccd.exe --test-event wifi "Home_5G" 1` (or `bt`, `0` for disconnected) sends one as if it had happened. If another island is running, it has the pipe: quit it first.
+- The settings link is registered by the installer, not by a development copy. There, pass it by hand: `node_modules\electron\dist\electron.exe . -- "yatin-island://settings?x=100&y=200"`.
 - Scripted mouse tests (`SetCursorPos` + `mouse_event`) work, but place clicks on spots that are harmless on every page: a missed page switch otherwise lands on media controls and changes someone's playback.
 
 ### Flags, environment variables and hotkeys
@@ -62,9 +65,9 @@ There is no automated UI test suite yet; changes are verified on a real Windows 
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd> / <kbd>Q</kbd> / <kbd>J</kbd> | Pin the island open / quit / go to the Claude Code session that needs you (only while Claude Code is on) |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>D</kbd> | Mark a glitch in `%APPDATA%\island\island.log`, with the last 15 s of swipes |
 
-Launching a second copy without flags opens the settings flyout in the running one (single-instance lock); one started with `--login` (the Start with Windows entry) does nothing, and so does another island program (the Store build next to the GitHub one, or the dev copy next to the installed one).
+Launching a second copy without flags opens the settings flyout in the running one (single-instance lock); one started with `--login` (the Start with Windows entry) does nothing, and so does another island program (the Store build next to the GitHub one, or the dev copy next to the installed one). With a `yatin-island://` link on the command line, only the link counts.
 
-`%APPDATA%\island\island.log` (`diag-log.js`, always on, moved to `island.old.log` at 512 KB) records timings only: start, suspend/resume, lock/unlock, main-process stalls over 1 s, page hidden/visible, frame gaps over 250 ms, slow glass capture, crashed processes, and opens that were slow or came within 3 minutes of a wake. A normal open takes about `ipc 4 ms, class after 11 ms, first frame 17 ms`.
+`%APPDATA%\island\island.log` (`diag-log.js`, always on, moved to `island.old.log` at 512 KB) records timings only: start, suspend/resume, lock/unlock, main-process stalls over 1 s, page hidden/visible, frame gaps over 250 ms, slow glass capture, crashed processes, why a Wi-Fi or Bluetooth peek was shown, held or dropped (never its name), and opens that were slow or came within 3 minutes of a wake. A normal open takes about `ipc 4 ms, class after 11 ms, first frame 17 ms`.
 
 ### README images
 
@@ -78,7 +81,7 @@ foreach ($s in 'hero', 'music', 'shelf', 'claude', 'ask', 'peek-a', 'peek-b') { 
 
 Then copy `hero`, `music`, `shelf` and `claude` (as `claude-code.png`) into `docs/images`. The scenes `store-music`, `store-shelf`, `store-ask` and `store-claude` are the Microsoft Store screenshots.
 
-Before opening a PR, check by hand: hover open/close, play/pause/next/seek (click and drag), page swipes (touchpad, both directions, and mouse wheel) and dots, the Claude Code switch on and off, drop in from Explorer, drag out (single, multi-select, drag all), double-click to open, settings flyout, and glass vs. solid. Say in the PR which of these you tested and which you could not.
+Before opening a PR, check by hand: hover open/close, play/pause/next/seek (click and drag), page swipes (touchpad, both directions, and mouse wheel) and dots, the Claude Code switch on and off, drop in from Explorer, drag out (single, multi-select, drag all), double-click to open, settings flyout and its Control Center tab (with and without droplet), and glass vs. solid. Say in the PR which of these you tested and which you could not.
 
 ## Pull requests
 

@@ -418,3 +418,12 @@ test('borderless prints one of the known answers', async () => {
   assert.ok(['Allowed', 'unsupported'].includes(r.stdout.trim()), r.stdout);
   assert.ok(['Allowed', 'unsupported'].includes(await new Ctl({ exe }).borderless()));
 });
+
+// Whether droplet runs (the Control Center tab in settings).
+test('running finds a program by its exe name, in this session', async () => {
+  const me = require('path').basename(process.execPath, '.exe');
+  const ctl = new Ctl({ exe });
+  assert.strictEqual(await ctl.running(me), true);
+  assert.strictEqual(await ctl.running('no-such-program'), false);
+  for (const bad of ['', 'a b', '..\\x', 'x'.repeat(41), undefined]) assert.strictEqual(await ctl.running(bad), false);
+});

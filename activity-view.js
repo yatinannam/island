@@ -4,7 +4,8 @@
 // Loaded after island.html's own script, whose globals it uses ($, body,
 // page, pager, renderDots, activityBadge, kick, stopCapture, stopTimer).
 // With Claude Code off in settings (island's hooks not in Claude Code's
-// settings) the page and its dot are gone and nothing here shows.
+// settings) the page and its dot are gone and only droplet's Wi-Fi and Bluetooth
+// peeks show here.
 (() => {
   const ICONS = {
     ok: '<svg class="ic ic-ok" viewBox="0 0 16 16"><circle class="f" cx="8" cy="8" r="7"/><path d="M4.9 8.3 7 10.4l4.1-4.6"/></svg>',
@@ -12,6 +13,8 @@
     err: '<svg class="ic ic-err" viewBox="0 0 16 16"><circle class="f" cx="8" cy="8" r="7"/><path d="M5.7 5.7l4.6 4.6M10.3 5.7l-4.6 4.6"/></svg>',
     spin: '<svg class="ic ic-spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M8 2.4a5.6 5.6 0 0 1 5.6 5.6"/></svg>',
     dim: '<svg class="ic ic-dim" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5"/></svg>',
+    wifi: '<svg class="ic ic-link" viewBox="0 0 16 16"><path d="M1.5 6.4a9.4 9.4 0 0 1 13 0M4 9.1a5.8 5.8 0 0 1 8 0"/><circle cx="8" cy="12.2" r="1.5"/></svg>',
+    bt: '<svg class="ic ic-link" viewBox="0 0 16 16"><path d="M4.4 4.9 11.6 11 8 14.2V1.8L11.6 5 4.4 11.1"/></svg>',
   };
   const GO = '<svg class="go" viewBox="0 0 12 12"><path d="M4.5 2.5h5v5M9.5 2.5 3 9"/></svg>';
   const X = '<svg viewBox="0 0 10 10"><path d="M2 2l6 6M8 2 2 8"/></svg>';
@@ -124,9 +127,17 @@
       case 'finished': return { icon: ICONS.ok, status: 'finished', detail: dur(p.durationMs) + agents };
       case 'failed': return { icon: ICONS.err, status: 'ended on an error', detail: dur(p.durationMs) + agents };
       case 'question': return { icon: ICONS.warn, status: 'has a question', detail: '' };
-      default: return { icon: ICONS.warn, status: p.tool ? `needs you · ${toolName(p.tool)}` : 'needs you', detail: '' };
+      case 'connected': case 'disconnected': return {
+        icon: p.icon === 'bt' ? ICONS.bt : ICONS.wifi, status: p.kind === 'connected' ? 'Connected' : 'Disconnected', detail: '',
+      };
+      default: return { icon: ICONS.warn, status: p.tool ? `needs you · ${toolName(p.tool)}` : 'needs you', detail: '', long: !!p.tool };
     }
   }
+
+  // From droplet: Wi-Fi or a Bluetooth device. Its name is anyone's text, so what
+  // is hidden in it is marked, as in a question.
+  const isConnection = (p) => p.kind === 'connected' || p.kind === 'disconnected';
+  const peekLabel = (p) => (isConnection(p) ? plain(p.label) : p.label);
 
   // ---- chimes ------------------------------------------------------------------
   // Two short soft tones made here: rising for finished, a double tap for
@@ -168,6 +179,8 @@
   // ---- peek pill -----------------------------------------------------------------
 
   let peekData = null;
+  let shownIcon = '';
+  const setIcon = (icon) => { $('pillIcon').innerHTML = icon; shownIcon = icon; };
   // A permission peek walks through the waiting questions, oldest first:
   // answered so far in this peek (for "2 of 3"), and the answer's result,
   // shown in the pill for a second (kept when nothing else waits).
@@ -184,6 +197,14 @@
       result = null;
       return;
     }
+    // News about the same device while its peek shows: what changes fades over in
+    // place, and the dot changes color (its CSS transition). Any other peek, a
+    // question and its answer too, has nothing of a connection's left.
+    const pill = $('pill');
+    const inPlace = isConnection(p) && pill.classList.contains('conn') && body.classList.contains('peek');
+    pill.classList.toggle('in-place', inPlace);
+    pill.classList.toggle('conn', isConnection(p));
+    pill.classList.toggle('off', p.kind === 'disconnected');
     const showingResult = result && (result.keep || Date.now() < result.until);
     const q = p.kind === 'permission' && !showingResult ? (activity.questions || [])[0] : null;
     if (q && q.id !== peekAskId) rearm();
@@ -195,11 +216,13 @@
       body.classList.remove('ask');
       if (!showingResult) {
         const parts = peekParts(p);
-        $('pillIcon').innerHTML = parts.icon;
-        $('pillLabel').textContent = p.label;
-        $('pillStatus').textContent = parts.status;
+        if (!inPlace || shownIcon !== parts.icon) setIcon(parts.icon);
+        for (const [id, text] of [['pillLabel', peekLabel(p)], ['pillStatus', parts.status]]) {
+          if (inPlace && $(id).textContent !== text) $(id).animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
+          $(id).textContent = text;
+        }
         $('pillDetail').textContent = parts.detail;
-        fitPill();
+        fitPill(parts.long);
       }
     }
     body.classList.add('peek');
@@ -208,18 +231,20 @@
   // The status comes whole before the detail: flex shrinks both a little, and
   // "finished" read "finish…", "Always allowed" read "Always allow…". So when
   // the status would be cut, it stops shrinking and the detail gives way (or
-  // goes, when only a sliver would be left). Sub-pixel: a fraction of a pixel
-  // short is enough for the "…", and scrollWidth rounds.
-  function fitPill() {
+  // goes, when only a sliver would be left), and then the name (a long device
+  // name made it "Disconne…"). long: the status has a tool's name in it, of any
+  // length, so without a detail it is the one to be cut. Sub-pixel: a fraction of
+  // a pixel short is enough for the "…", and scrollWidth rounds.
+  function fitPill(long = false) {
     const st = $('pillStatus'), dt = $('pillDetail');
     st.style.flexShrink = '';
     dt.hidden = false;
-    if (!dt.textContent) return;
+    if (!dt.textContent && long) return;
     const text = document.createRange();
     text.selectNodeContents(st);
     if (text.getBoundingClientRect().width <= st.getBoundingClientRect().width + 0.01) return;
     st.style.flexShrink = '0';
-    if (dt.getBoundingClientRect().width < 40) dt.hidden = true;
+    if (dt.textContent && dt.getBoundingClientRect().width < 40) dt.hidden = true;
   }
 
   function fillAsk(q) {
@@ -255,23 +280,24 @@
     window.island.activityAnswer(q.id, a).then((ok) => {
       if (ok || !result) return;
       // Answered in the terminal a moment before: say so, not "Allowed"
-      $('pillIcon').innerHTML = ICONS.dim;
+      setIcon(ICONS.dim);
       $('pillStatus').textContent = 'Already answered';
       $('pillDetail').textContent = '';
       fitPill();
     });
     answeredInPeek++;
     activity.questions = activity.questions.filter((x) => x.id !== q.id); // main confirms a moment later
-    $('pillIcon').innerHTML = a === 'deny' ? ICONS.err : ICONS.ok;
+    setIcon(a === 'deny' ? ICONS.err : ICONS.ok);
     $('pillLabel').textContent = asker(q);
     $('pillStatus').textContent = a === 'deny' ? 'Denied' : a === 'always' ? 'Always allowed' : 'Allowed';
     $('pillDetail').textContent = a === 'always' ? q.always : '';
     fitPill();
-    // The next question after a second; with none left the result stays until Claude moves on.
+    // The next question after a second; with none left the result stays until Claude moves on,
+    // unless an older prompt still waits in the terminal (still).
     result = { until: Date.now() + 1000, keep: false };
     clearTimeout(resultTimer);
     resultTimer = setTimeout(() => {
-      if (result && !activity.questions.length) result.keep = true;
+      if (result && !activity.questions.length && !(peekData && peekData.still)) result.keep = true;
       else result = null;
       renderPeek();
       kick();
@@ -315,15 +341,26 @@
 
   // ---- banner (island open) -----------------------------------------------------------
 
+  const CONNECTION_MS = 2500; // as its peek (activity/hub.js)
+  const BANNER_MS = 4000;     // activity/hub.js holds a connection's banner until then
   let bannerTimer = 0;
+  let connectionBanner = false; // the banner is about Wi-Fi or Bluetooth
   window.island.onBanner((p) => {
     const parts = peekParts(p);
-    const el = $('banner');
-    el.innerHTML = `${parts.icon}<b>${esc(p.label)}</b><span>${esc(parts.status)}${parts.detail ? ' ' + esc(parts.detail) : ''}</span>`;
-    el.classList.add('on');
+    const banner = $('banner');
+    banner.innerHTML = parts.icon;
+    banner.append(el('b', '', peekLabel(p)));
+    if (isConnection(p)) banner.append($('pill').querySelector('.link-dot').cloneNode(true));
+    banner.append(el('span', '', parts.status + (parts.detail ? ' ' + parts.detail : '')));
+    if (isConnection(p) && connectionBanner && banner.classList.contains('on')) { // changes in place, as the peek
+      for (const c of banner.children) c.animate([{ opacity: 0 }, {}], { duration: 200, easing: 'ease-out' });
+    }
+    banner.classList.toggle('off', p.kind === 'disconnected');
+    banner.classList.add('on');
+    connectionBanner = isConnection(p);
     if (p.chime) chime(p.kind);
     clearTimeout(bannerTimer);
-    bannerTimer = setTimeout(() => el.classList.remove('on'), 4000);
+    bannerTimer = setTimeout(() => banner.classList.remove('on'), connectionBanner ? CONNECTION_MS : BANNER_MS);
   });
 
   // ---- Activity page ------------------------------------------------------------------
@@ -631,6 +668,8 @@
   window.island.onActivity((a) => {
     activity = a && Array.isArray(a.sessions) ? a : { connected: 'off', sessions: [] };
     if (!Array.isArray(activity.questions)) activity.questions = [];
+    // It must not lie over a question that has just unfolded on the page.
+    if (connectionBanner && activity.questions.length) $('banner').classList.remove('on');
     renderActivity();
     if (peekData) { renderPeek(); kick(); } // a question answered in the terminal, or a new one
   });

@@ -8,3 +8,9 @@
 <desktop:Extension Category="windows.startupTask" Executable="app\island.exe" EntryPoint="Windows.FullTrustApplication">
   <desktop:StartupTask TaskId="island" Enabled="false" DisplayName="island" />
 </desktop:Extension>
+<!-- yatin-island://settings (link.js): droplet opens island's settings with it. The GitHub installer registers it in scripts/installer.nsh -->
+<uap:Extension Category="windows.protocol">
+  <uap:Protocol Name="yatin-island">
+    <uap:DisplayName>island</uap:DisplayName>
+  </uap:Protocol>
+</uap:Extension>

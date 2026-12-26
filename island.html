@@ -42,6 +42,8 @@
     --warn: #ff9f0a;
     --err: #ff453a;
     --on-status: rgba(0, 0, 0, 0.82);
+    --link-up: #30d158;       /* Wi-Fi and Bluetooth peeks (droplet) */
+    --link-down: #ff5147;
     --banner: rgba(58, 58, 62, 0.94);
     /* Camera / mic in use (macOS colors; darker in light theme for 3:1 contrast) */
     --cam: #30d158;
@@ -61,6 +63,8 @@
     --warn: #e07c00;
     --err: #e5323b;
     --on-status: #fff;
+    --link-up: #1f8038;
+    --link-down: #cf222e;
     --banner: rgba(255, 255, 255, 0.95);
     --label: #1c1c1e;
     --label-2: rgba(60, 60, 67, 0.68);
@@ -439,6 +443,24 @@
   .ic-dim circle { fill: none; stroke: var(--label-3); stroke-width: 1.6; }
   .ic-spin circle { fill: none; stroke: var(--label-3); stroke-width: 1.8; }
   .ic-spin path { stroke: var(--label); }
+  /* Wi-Fi and Bluetooth (droplet): plain symbols, faint when disconnected */
+  .ic-link path { stroke: var(--label); stroke-width: 1.6; }
+  .ic-link circle { fill: var(--label); }
+  /* Only for news in place: a new peek's dot started in the last one's color */
+  .in-place .link-dot { transition: color 200ms ease; }
+  .in-place .ic-link { transition: opacity 200ms ease; }
+  .off .ic-link { opacity: 0.45; }
+  /* Beside the word Connected or Disconnected, on its line. A tiny light with a
+     soft ring, so it doesn't pass for the camera and mic dots (flat, bigger, in
+     the top right corner). */
+  .link-dot {
+    display: none; flex: none; width: 9px; height: 9px; margin: 1px -2px 0 1px;
+    color: var(--link-up);
+  }
+  /* SVG: a CSS circle this small snaps to whole pixels and turns oval at 125 % */
+  .link-dot svg { display: block; width: 100%; height: 100%; fill: currentColor; }
+  .off .link-dot { color: var(--link-down); }
+  .conn .link-dot, .banner .link-dot { display: block; }
   .open .ic-spin { animation: spin 0.9s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -454,6 +476,8 @@
     opacity: 1; filter: none; pointer-events: auto;
     transition: opacity 200ms ease 90ms, filter 200ms ease 90ms;
   }
+  /* Short news: readable while the shape still grows */
+  .peek:not(.open) .pill.conn { transition: opacity 120ms ease 30ms, filter 120ms ease 30ms; }
   /* The project name is capped (like a row's name) and the status shrinks first:
      a long tool name pushed the name out, a long name squeezed the status to nothing */
   .pill-label { font-weight: 600; min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
@@ -711,6 +735,7 @@
       <div class="pill" id="pill">
         <span id="pillIcon"></span>
         <span class="pill-label" id="pillLabel"></span>
+        <i class="link-dot"><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="9" opacity="0.3"/><circle cx="9" cy="9" r="5"/></svg></i>
         <span class="pill-status" id="pillStatus"></span>
         <span class="pill-detail" id="pillDetail"></span>
         <button class="pill-x" id="pillX" title="Dismiss"><svg viewBox="0 0 10 10"><path d="M2 2l6 6M8 2 2 8"/></svg></button>

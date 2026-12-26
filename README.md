@@ -55,6 +55,7 @@ When a task finishes or Claude needs your input, the closed island shows a small
 - A glass background that blurs the desktop behind the island, like Windows acrylic, tinted by the album art. It follows light and dark mode; a solid background is available in Settings.
 - Spring animations for opening, closing and switching pages. When you swipe, the pages follow your fingers and settle on the next page. A new song slides in from the side you skipped to.
 - A small green dot while an app uses your camera and an orange one while an app uses your microphone, like on a Mac. Hover them to see which apps. A setting also shows them in a tiny notch while the island is closed.
+- Works together with [droplet](https://github.com/Prahaar123/droplet), a separate Control Center app, if you have it: their settings open from each other's, and the island shows a small peek when Wi-Fi or a Bluetooth device connects or disconnects.
 - Never takes focus from the app you are typing in, lets clicks through while closed, and holds peeks while a fullscreen app or Do Not Disturb is on.
 - Works over fullscreen videos and games too: rest the cursor at the top and the island drops down.
 - Can start with Windows, and keeps itself up to date: through the Microsoft Store, or from GitHub Releases while your PC is idle.
@@ -106,6 +107,10 @@ Settings, the shelf and a small timing log are stored in `%APPDATA%\island`. Uni
 
 Settings include the background (glass or solid), transparency, album-art tint, open and close delays, starting with Windows, keeping the tray icon on the taskbar, the camera and mic dot, clearing the shelf, Claude Code (with where its usage shows), and updates.
 
+With droplet installed, Settings have two tabs. **Island** holds all of the above. **Control Center** opens droplet's own settings in the same place, or, while droplet is off, shows a switch that starts it.
+
+The Island tab then also has **Wi-Fi and Bluetooth**, the switch for its peeks. They are silent, last 2.5 seconds, wait up to 10 seconds for a fullscreen app or Do Not Disturb to end (after that they are dropped), and never appear while Claude Code needs you.
+
 ## Claude Code
 
 Claude Code support is off by default. To turn it on, open Settings from the tray icon and switch on **Claude Code**. The app backs up `~/.claude/settings.json` (or the `settings.json` in `CLAUDE_CONFIG_DIR`), then adds its hooks; your other hooks and settings stay as they are. Running sessions pick up the change on their own. Switching it off removes only those hooks, along with the Claude Code page and <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>J</kbd>.
@@ -142,7 +147,7 @@ island keeps a small timing log at `%APPDATA%\island\island.log`: when it starte
 
 ## Privacy
 
-The only network traffic is the update check: every 6 hours the app asks GitHub for the latest release, and downloads the installer when there is a newer one. No identifiers or usage data are sent, and turning off *Update automatically* in Settings stops it. Otherwise the app reads what Windows' media controls publish (artist links come from a list that ships with the app, so looking one up never leaves your PC), asks your Spotify app for the queue, whether you like the song and its play count while the island is open (through Spotify's own tool; the app itself contacts no one for this), asks Windows which apps are using the camera or microphone right now (it never opens either itself), captures the screen behind the island only to blur it (in memory, never saved), listens to your speakers' output only to move the equalizer bars, and, with Claude Code switched on, receives session events, permission requests and your plan's usage percentages over a local pipe that only your Windows account can write to (and answers permission requests only to an island running as you). The timing log holds times and states only, no titles, file names or Claude Code text, and stays on your PC. [SECURITY.md](SECURITY.md) lists everything the app accesses and how to report a vulnerability.
+The only network traffic is the update check: every 6 hours the app asks GitHub for the latest release, and downloads the installer when there is a newer one. No identifiers or usage data are sent, and turning off *Update automatically* in Settings stops it. Otherwise the app reads what Windows' media controls publish (artist links come from a list that ships with the app, so looking one up never leaves your PC), asks your Spotify app for the queue, whether you like the song and its play count while the island is open (through Spotify's own tool; the app itself contacts no one for this), asks Windows which apps are using the camera or microphone right now (it never opens either itself), captures the screen behind the island only to blur it (in memory, never saved), listens to your speakers' output only to move the equalizer bars, and, with Claude Code switched on, receives session events, permission requests and your plan's usage percentages over a local pipe that only your Windows account can write to (and answers permission requests only to an island running as you). With droplet installed, the same pipe takes the name of a Wi-Fi network or Bluetooth device when it connects or disconnects; names are shown, never saved. The timing log holds times and states only, no titles, network or device names, file names or Claude Code text, and stays on your PC. [SECURITY.md](SECURITY.md) lists everything the app accesses and how to report a vulnerability.
 
 ## How it works
 

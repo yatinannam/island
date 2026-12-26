@@ -29,6 +29,8 @@
 //                           the front, restored. Prints ok | failed, or launched
 //                           when a packaged app had no window and was started,
 //                           or none.
+//   islandctl running <exe> Whether a program with that exe name (no path, no
+//                           .exe) runs in this Windows session. Prints yes | no.
 //   islandctl borderless    Microsoft Store build: asks Windows to let island
 //                           capture the screen (the glass) without the colored
 //                           border. Prints Windows' answer (Allowed, DeniedByUser,
@@ -37,6 +39,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -55,6 +58,7 @@ static class IslandCtl {
       else if (cmd == "state") Print(State());
       else if (cmd == "focus" && args.Length > 1) Print(Focus(new IntPtr(long.Parse(args[1]))) ? "ok" : "failed");
       else if (cmd == "activate" && args.Length > 1) Print(Activate(args[1]));
+      else if (cmd == "running" && args.Length > 1) Print(Running(args[1]) ? "yes" : "no");
       else if (cmd == "borderless") Print(Borderless());
     } catch (Exception) {
       // Never fail the caller.
@@ -64,6 +68,20 @@ static class IslandCtl {
 
   static void Print(string s) {
     using (var o = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false))) o.Write(s);
+  }
+
+  // This session only: another Windows user signed in at the same time may run it too.
+  static bool Running(string name) {
+    int session;
+    using (var me = Process.GetCurrentProcess()) session = me.SessionId;
+    bool found = false;
+    foreach (var p in Process.GetProcessesByName(name)) {
+      using (p) {
+        try { if (p.SessionId == session) found = true; }
+        catch (InvalidOperationException) { } // ended meanwhile
+      }
+    }
+    return found;
   }
 
   // ---- hook ------------------------------------------------------------------

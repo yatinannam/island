@@ -63,6 +63,12 @@ class Ctl {
     try { return JSON.parse(await this.run(['state'])); } catch { return null; }
   }
 
+  // Whether a program runs in this Windows session, by its exe name without ".exe".
+  async running(name) {
+    if (typeof name !== 'string' || !/^[\w-]{1,40}$/.test(name)) return false;
+    try { return (await this.run(['running', name])).trim() === 'yes'; } catch { return false; }
+  }
+
   async focus(hwnd) {
     if (!Number.isSafeInteger(hwnd) || hwnd <= 0) return false;
     return (await this.run(['focus', String(hwnd)])).trim() === 'ok';

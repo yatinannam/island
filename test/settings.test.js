@@ -30,6 +30,12 @@ test('camera and mic settings keep booleans and ignore anything else', () => {
   assert.strictEqual(v.privacyClosed, false);
 });
 
+test('connection peeks: on by default, only a boolean changes it', () => {
+  assert.strictEqual(load().connectionPeeks, true);
+  assert.strictEqual(load({ connectionPeeks: false }).connectionPeeks, false);
+  assert.strictEqual(load({ connectionPeeks: 0 }).connectionPeeks, true);
+});
+
 test('settings written before 0.7.0 get the new defaults', () => {
   const v = load({ glass: false, songColor: 10 });
   assert.strictEqual(v.glass, false);

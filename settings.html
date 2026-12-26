@@ -105,6 +105,20 @@
   .seg button.on { background: var(--accent-ui); color: var(--on-accent); font-weight: 600; }
   .seg.disabled { opacity: 0.45; pointer-events: none; }
 
+  /* Island | Control Center (droplet, only while it is installed): full width, under the header */
+  .tabs { margin-top: 10px; }
+  .tabs button { flex: 1; text-align: center; }
+  .page { margin-top: 10px; }
+  .tabs:not([hidden]) ~ .page { margin-top: 6px; }
+  /* droplet's page keeps the height of ours: the flyout hangs from the taskbar, so
+     a shorter one would pull the tabs away from under the cursor */
+  .on-droplet .scroll { flex: 1; display: flex; flex-direction: column; }
+  .on-droplet #pageDroplet { flex: 1; display: flex; flex-direction: column; justify-content: center; padding-bottom: 40px; }
+  .about { text-align: center; padding: 0 18px 18px; }
+  .about svg { width: 32px; height: 32px; color: var(--text); margin-bottom: 8px; }
+  .about .big { font-size: 16px; line-height: 22px; font-weight: 600; }
+  .about .desc { margin-top: 6px; }
+
   /* Standard button */
   .btn {
     flex: none; padding: 5px 12px 6px; border-radius: 4px; line-height: 20px; text-align: center;
@@ -179,6 +193,32 @@
       <span class="ver" id="version"></span>
     </header>
 
+    <div class="seg tabs" id="tabs" role="tablist" hidden>
+      <button role="tab" id="tabIsland" aria-controls="pageIsland">Island</button>
+      <button role="tab" id="tabDroplet" aria-controls="pageDroplet">Control Center</button>
+    </div>
+
+    <!-- Only while droplet is off: running, the tab opens its own settings -->
+    <div class="page" id="pageDroplet" role="tabpanel" aria-labelledby="tabDroplet" hidden>
+      <div class="about">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="4.6" rx="2.3"/><circle cx="11.9" cy="4.8" r="1"/><rect x="1.5" y="9" width="13" height="4.6" rx="2.3"/><circle cx="4.1" cy="11.3" r="1"/></svg>
+        <div class="big">Control Center</div>
+        <div class="desc">Wi-Fi, Bluetooth, brightness and sound, in a panel that drops from the top of the screen.</div>
+      </div>
+      <div class="card">
+        <div class="row" id="dropletRow">
+          <div class="text">
+            <div>Control Center</div>
+            <div class="desc" id="dropletNote"></div>
+          </div>
+          <span class="state" id="dropletState"></span>
+          <button class="switch" id="droplet" role="switch" aria-label="Control Center"></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="page" id="pageIsland" role="tabpanel" aria-labelledby="tabIsland">
+
     <!-- No section headings: each card's titles say what it is (compact enough to fit
          a 1080p screen at 125 % without scrolling; it was 1245 px tall, 1395 with Claude Code) -->
     <div class="card">
@@ -244,6 +284,18 @@
       </div>
     </div>
 
+    <!-- Only while droplet, which sends them, is installed -->
+    <div class="card" id="connectionCard" hidden>
+      <div class="row">
+        <div class="text">
+          <div>Wi-Fi and Bluetooth</div>
+          <div class="desc" title="From Control Center, while droplet runs">When a device connects</div>
+        </div>
+        <span class="state" id="connectionPeeksState"></span>
+        <button class="switch" id="connectionPeeks" role="switch" aria-label="Show when Wi-Fi or a Bluetooth device connects"></button>
+      </div>
+    </div>
+
     <div class="card">
       <div class="row">
         <span class="text" id="shelfTitle">Shelf is empty</span>
@@ -291,6 +343,7 @@
         <button class="switch" id="autoUpdate" role="switch" aria-label="Update automatically"></button>
       </div>
     </div>
+    </div>
   </div>
 
   <footer id="foot">
@@ -333,6 +386,7 @@
   // Natural height of the page (not of the window), so main can size the
   // flyout before it shows and the size never feeds back into itself.
   function reportSize() {
+    if (document.body.classList.contains('on-droplet')) return; // keeps our page's height
     window.settings.resize($('scroll').scrollHeight + $('foot').offsetHeight);
   }
 
@@ -409,8 +463,27 @@
                 ? 'Claude Code is not installed on this PC.'
                 : 'Your sessions on the island. Adds hooks to Claude Code’s settings.';
     setSwitch('claudeSound', v.claudeSound);
+    renderDroplet(p.droplet || { installed: false, starting: false }, p.tab === 'droplet');
+    setSwitch('connectionPeeks', v.connectionPeeks);
     renderUpdate(p.update || { status: 'idle', enabled: false }, v, p.version || '');
     reportSize();
+  }
+
+  function renderDroplet(d, picked) {
+    const shown = picked && d.installed;
+    $('tabs').hidden = !d.installed;
+    for (const [tab, page, on] of [['tabIsland', 'pageIsland', !shown], ['tabDroplet', 'pageDroplet', shown]]) {
+      $(tab).classList.toggle('on', on);
+      $(tab).setAttribute('aria-selected', String(on));
+      $(tab).tabIndex = on ? 0 : -1;
+      $(page).hidden = !on;
+    }
+    if (shown !== document.body.classList.contains('on-droplet')) $('scroll').scrollTop = 0;
+    document.body.classList.toggle('on-droplet', shown);
+    $('connectionCard').hidden = !d.installed;
+    $('dropletNote').textContent = d.starting ? 'Starting…' : 'Starts droplet and shows its settings';
+    setSwitch('droplet', d.starting);
+    $('dropletRow').style.pointerEvents = d.starting ? 'none' : '';
   }
 
   function renderUpdate(u, v, current) {
@@ -457,6 +530,17 @@
   for (const b of $('usagePos').children) {
     b.addEventListener('click', () => window.settings.set({ claudeUsagePos: b.dataset.pos }));
   }
+  // Main answers with the tab to show: while droplet runs, it opens droplet's own settings instead.
+  $('tabIsland').addEventListener('click', () => window.settings.action('tab-island'));
+  $('tabDroplet').addEventListener('click', () => window.settings.action('tab-droplet'));
+  $('tabs').addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const other = e.target === $('tabIsland') ? $('tabDroplet') : $('tabIsland');
+    other.focus();
+    other.click();
+  });
+  $('droplet').addEventListener('click', () => window.settings.action('droplet-on'));
+  $('connectionPeeks').addEventListener('click', () => window.settings.set({ connectionPeeks: !(state && state.values.connectionPeeks) }));
   $('startup').addEventListener('click', () => {
     window.settings.action(state && state.startWithWindows ? 'start-with-windows-off' : 'start-with-windows-on');
   });

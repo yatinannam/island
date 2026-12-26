@@ -41,11 +41,14 @@
       "activity/hub.js",
       "activity/helper.js",
       "activity/claude-hooks.js",
+      "activity/droplet.js",
       "settings.html",
       "settings.js",
       "updater.js",
       "diag-log.js",
       "edition.js",
+      "link.js",
+      "droplet-tab.js",
       "shelf.js",
       "icon.js",
       "tray-visibility.js",
@@ -73,6 +76,7 @@
       "createDesktopShortcut": false,
       "createStartMenuShortcut": true,
       "shortcutName": "island",
+      "include": "scripts/installer.nsh",
       "artifactName": "island-setup-${version}.${ext}"
     },
     "appx": {
