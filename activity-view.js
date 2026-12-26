@@ -180,6 +180,7 @@
 
   let peekData = null;
   let shownIcon = '';
+  const setIcon = (icon) => { $('pillIcon').innerHTML = icon; shownIcon = icon; };
   // A permission peek walks through the waiting questions, oldest first:
   // answered so far in this peek (for "2 of 3"), and the answer's result,
   // shown in the pill for a second (kept when nothing else waits).
@@ -196,6 +197,13 @@
       result = null;
       return;
     }
+    // News about the same device while its peek shows: what changes fades over in
+    // place, and the dot changes color (its CSS transition). Any other peek, a
+    // question and its answer too, has nothing of a connection's left.
+    const pill = $('pill');
+    const inPlace = isConnection(p) && pill.classList.contains('conn') && body.classList.contains('peek');
+    pill.classList.toggle('conn', isConnection(p));
+    pill.classList.toggle('off', p.kind === 'disconnected');
     const showingResult = result && (result.keep || Date.now() < result.until);
     const q = p.kind === 'permission' && !showingResult ? (activity.questions || [])[0] : null;
     if (q && q.id !== peekAskId) rearm();
@@ -207,18 +215,11 @@
       body.classList.remove('ask');
       if (!showingResult) {
         const parts = peekParts(p);
-        const pill = $('pill');
-        // News about the same device while its peek shows: what changes fades over
-        // in place, and the dot changes color (its CSS transition).
-        const inPlace = isConnection(p) && pill.classList.contains('conn') && body.classList.contains('peek');
-        if (!inPlace || shownIcon !== parts.icon) $('pillIcon').innerHTML = parts.icon;
-        shownIcon = parts.icon;
+        if (!inPlace || shownIcon !== parts.icon) setIcon(parts.icon);
         for (const [id, text] of [['pillLabel', peekLabel(p)], ['pillStatus', parts.status]]) {
           if (inPlace && $(id).textContent !== text) $(id).animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
           $(id).textContent = text;
         }
-        pill.classList.toggle('conn', isConnection(p));
-        pill.classList.toggle('off', p.kind === 'disconnected');
         $('pillDetail').textContent = parts.detail;
         fitPill();
       }
@@ -276,14 +277,14 @@
     window.island.activityAnswer(q.id, a).then((ok) => {
       if (ok || !result) return;
       // Answered in the terminal a moment before: say so, not "Allowed"
-      $('pillIcon').innerHTML = ICONS.dim;
+      setIcon(ICONS.dim);
       $('pillStatus').textContent = 'Already answered';
       $('pillDetail').textContent = '';
       fitPill();
     });
     answeredInPeek++;
     activity.questions = activity.questions.filter((x) => x.id !== q.id); // main confirms a moment later
-    $('pillIcon').innerHTML = a === 'deny' ? ICONS.err : ICONS.ok;
+    setIcon(a === 'deny' ? ICONS.err : ICONS.ok);
     $('pillLabel').textContent = asker(q);
     $('pillStatus').textContent = a === 'deny' ? 'Denied' : a === 'always' ? 'Always allowed' : 'Allowed';
     $('pillDetail').textContent = a === 'always' ? q.always : '';
