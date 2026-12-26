@@ -22,6 +22,7 @@ class DropletTab {
 
   // The tab was clicked.
   async show() {
+    if (this.starting) return; // clicked again: the start goes on, and closes ours when it is up
     const mine = ++this.attempt;
     const running = this.ctx.installed() && await this.ctx.running();
     if (mine !== this.attempt) return; // closed, or another tab picked, meanwhile
