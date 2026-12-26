@@ -338,6 +338,7 @@
   // ---- banner (island open) -----------------------------------------------------------
 
   const CONNECTION_MS = 2500; // as its peek (activity/hub.js)
+  const BANNER_MS = 4000;     // activity/hub.js holds a connection's banner until then
   let bannerTimer = 0;
   let connectionBanner = false; // the banner is about Wi-Fi or Bluetooth
   window.island.onBanner((p) => {
@@ -355,7 +356,7 @@
     connectionBanner = isConnection(p);
     if (p.chime) chime(p.kind);
     clearTimeout(bannerTimer);
-    bannerTimer = setTimeout(() => banner.classList.remove('on'), connectionBanner ? CONNECTION_MS : 4000);
+    bannerTimer = setTimeout(() => banner.classList.remove('on'), connectionBanner ? CONNECTION_MS : BANNER_MS);
   });
 
   // ---- Activity page ------------------------------------------------------------------

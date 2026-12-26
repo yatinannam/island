@@ -40,6 +40,7 @@ const MIN_TURN_MS = 10000;
 const YIELD_MS = 5000;          // a needs-you peek gives way to waiting peeks after this
 const GAP_MS = 350;             // between two peeks, so one retracts before the next drops
 const MAX_HELD_MS = 30 * 60 * 1000;
+const BANNER_MS = 4000;         // Claude's banner while the island is open (activity-view.js)
 const CONNECTION_PEEK_MS = 2500; // Wi-Fi and Bluetooth (droplet); the banner too (activity-view.js)
 const CONNECTION_STALE_MS = 10 * 1000; // a connection peek that couldn't show by then is old news
 const MAX_CONNECTIONS = 3;      // of them waiting at once
@@ -122,6 +123,7 @@ class Hub extends EventEmitter {
     this.queue = [];          // peeks waiting or showing
     this.current = null;      // { p, elapsed }
     this.nextAt = 0;
+    this.banner = { until: 0, device: undefined }; // the last one sent, and until when it shows
     this.islandOpen = false;
     this.locked = false;
     this.hover = false;
@@ -928,14 +930,22 @@ class Hub extends EventEmitter {
     this.queue = this.queue.filter((q) => !(q.held && now - q.at > MAX_HELD_MS));
     if (this.islandOpen) {
       if (this.claudeWaits) this.dropConnections(() => true, 'dropped, island open and Claude waits for you');
-      for (const q of this.queue) {
+      // Claude's first, at once. A connection waits until the banner before it has had
+      // its time, unless that was about the same device; tick() comes back for it.
+      for (const q of [...this.queue].sort((a, b) => !!a.conn - !!b.conn)) {
         if (q.bannered) continue;
+        if (q.conn && now < this.banner.until && this.banner.device !== q.device) {
+          q.heldBy = 'another banner shows';
+          this.noteConnection(q, 'held, another banner shows');
+          continue;
+        }
         q.bannered = true;
+        this.banner = { until: now + (q.conn ? CONNECTION_PEEK_MS : BANNER_MS), device: q.device };
         if (q.conn) this.noteConnection(q, 'shown as a banner');
         this.emit('banner', this.payload(q));
       }
       // Finished ones were seen now; needs-you comes back after the island closes.
-      this.queue = this.queue.filter((q) => q.kind === 'needs');
+      this.queue = this.queue.filter((q) => q.kind === 'needs' || !q.bannered);
       return;
     }
     if (this.current || !this.queue.length || now < this.nextAt) return;

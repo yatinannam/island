@@ -159,6 +159,7 @@ test('the page: a dot of its own beside the word, and 2.5 s for the banner as fo
   assert.match(html, /\.off \.link-dot \{ color: var\(--link-down\)/);
   assert.strictEqual(html.match(/--link-up: #/g).length, 2, 'dark and light');
   assert.strictEqual(view.match(/CONNECTION_MS = (\d+)/)[1], hub.match(/CONNECTION_PEEK_MS = (\d+)/)[1]);
+  assert.strictEqual(view.match(/ BANNER_MS = (\d+)/)[1], hub.match(/ BANNER_MS = (\d+)/)[1]);
 });
 
 test('at most three wait', async (t) => {
@@ -508,6 +509,41 @@ test('a device that keeps coming and going does not hold up what waits behind it
     await h.pass(1500);
   }
   assert.deepStrictEqual(h.peeks.slice(0, 3), [['connected', 'Headphones'], null, ['finished', 'api']]);
+});
+
+test('island open: a connection waits until the banner before it has had its time', async (t) => {
+  const h = peekHub(t);
+  claude(h.hub, 'UserPromptSubmit');
+  await h.pass(12000);
+  h.hub.setIslandOpen(true);
+  claude(h.hub, 'Stop');
+  await h.pass(500);
+  h.hub.onConnection(wifi('Home_5G'));
+  h.hub.onConnection(bt('Headphones'));
+  await h.pass(3000);
+  assert.deepStrictEqual(h.banners, [['finished', 'api']], 'Claude\'s banner keeps its 4 s');
+  await h.pass(1000);
+  assert.deepStrictEqual(h.banners.slice(1), [['connected', 'Home_5G']], 'one at a time');
+  h.hub.onConnection(wifi('Home_5G', false)); // the same device: in place, at once
+  await h.pass(250);
+  assert.deepStrictEqual(h.banners.slice(2), [['disconnected', 'Home_5G']]);
+  await h.pass(3000);
+  assert.deepStrictEqual(h.banners.slice(3), [['connected', 'Headphones']]);
+  assert.strictEqual(h.hub.queue.length, 0);
+});
+
+test('a connection waiting for a banner shows as a peek when the island closes first', async (t) => {
+  const h = peekHub(t);
+  claude(h.hub, 'UserPromptSubmit');
+  await h.pass(12000);
+  h.hub.setIslandOpen(true);
+  claude(h.hub, 'Stop');
+  await h.pass(500);
+  h.hub.onConnection(wifi('Home_5G'));
+  await h.pass(500);
+  h.hub.setIslandOpen(false);
+  await h.pass(1000);
+  assert.deepStrictEqual(h.peeks, [['connected', 'Home_5G']]);
 });
 
 // ---- island.log ---------------------------------------------------------------------------
