@@ -288,11 +288,12 @@
     $('pillStatus').textContent = a === 'deny' ? 'Denied' : a === 'always' ? 'Always allowed' : 'Allowed';
     $('pillDetail').textContent = a === 'always' ? q.always : '';
     fitPill();
-    // The next question after a second; with none left the result stays until Claude moves on.
+    // The next question after a second; with none left the result stays until Claude moves on,
+    // unless an older prompt still waits in the terminal (still).
     result = { until: Date.now() + 1000, keep: false };
     clearTimeout(resultTimer);
     resultTimer = setTimeout(() => {
-      if (result && !activity.questions.length) result.keep = true;
+      if (result && !activity.questions.length && !(peekData && peekData.still)) result.keep = true;
       else result = null;
       renderPeek();
       kick();

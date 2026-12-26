@@ -339,18 +339,35 @@ class Hub extends EventEmitter {
     return !!s && !s.answeredAt;
   }
 
-  // No permission question of this session is open any more. Answered in its
-  // terminal: it is no longer waiting, though Claude's next event may take a
-  // while. Answered here: the peek keeps the result until that event, but gives
-  // way to a connection.
-  settle(sessionId, here) {
-    const s = this.sessions.get(sessionId);
-    if (!s || [...this.questions.values()].some((q) => q.session === sessionId)) return;
+  openQuestions(sessionId) {
+    return [...this.questions.values()].filter((q) => q.session === sessionId);
+  }
+
+  // A question (its session and agent) was answered. The session still needs you
+  // when that is about another agent's prompt, or when another one waits. If not:
+  // answered in its terminal, it is no longer waiting, though Claude's next event
+  // may take a while; answered here, the peek keeps the result until that event,
+  // but gives way to a connection.
+  settle({ session, agentId }, here) {
+    const s = this.sessions.get(session);
+    if (!s) return;
     const now = Date.now();
-    s.settledAt = now;
-    if (s.state !== 'needs' || s.needsKind !== 'permission') return;
-    if (here) s.answeredAt = now;
+    const open = this.openQuestions(session);
+    if (!open.length) s.settledAt = now;
+    if (s.state !== 'needs' || s.needsKind !== 'permission' || s.needsAgent !== agentId) return;
+    if (open.length) this.referNeeds(s, open.find((q) => q.agentId === agentId) || open[0]);
+    else if (here && !s.gaveUp.size) s.answeredAt = now;
     else this.answered(s, now);
+  }
+
+  // The needs-you is about another prompt of the same session from now on.
+  referNeeds(s, { agentId, tool }) {
+    const was = s.agents.get(s.needsAgent), a = s.agents.get(agentId);
+    if (was && was.state === 'needs') was.state = 'running';
+    if (a && a.state !== 'done') { a.state = 'needs'; a.needsAt = s.needsAt; }
+    s.needsKind = 'permission';
+    s.needsAgent = agentId;
+    s.tool = tool;
   }
 
   answered(s, now) {
@@ -380,7 +397,9 @@ class Hub extends EventEmitter {
     sock.once('close', () => {
       if (this.questions.get(q.id) !== q) return;
       this.forget(q);
-      if (Date.now() - q.openedAt < ASK_LIVE_MS) this.settle(q.session, false);
+      const s = this.sessions.get(q.session);
+      if (Date.now() - q.openedAt < ASK_LIVE_MS) this.settle(q, false);
+      else if (s) s.gaveUp.set(q.agentId, q.tool);
       this.emitSessions();
     });
     this.emitSessions();
@@ -414,7 +433,7 @@ class Hub extends EventEmitter {
     if (answer === 'always' && !q.always) return false;
     this.forget(q);
     try { q.sock.end(JSON.stringify({ id, answer }) + '\n'); } catch { /* closed meanwhile */ }
-    this.settle(q.session, true);
+    this.settle(q, true);
     this.log('activity: answered', answer, 'for', this.label(this.sessions.get(q.session) || { project: '?', num: 1 }));
     this.emitSessions();
     return true;
@@ -430,7 +449,7 @@ class Hub extends EventEmitter {
       q.sock.destroy();
       changed = true;
     }
-    if (changed) this.settle(session, false);
+    if (changed) this.settle({ session, agentId }, false);
     return changed;
   }
 
@@ -494,6 +513,9 @@ class Hub extends EventEmitter {
         // Its permission question was answered on the island (Claude hasn't moved
         // on yet); when its last open question went.
         answeredAt: 0, settledAt: 0,
+        // Prompts `islandctl ask` gave up on, which still wait in the terminal:
+        // agent id ('' = the main agent) -> tool. One goes with that agent's next event.
+        gaveUp: new Map(),
       };
       this.sessions.set(s.id, s);
       this.trim(s.id); // never the new one: it starts "idle", the lowest rank but stopped
@@ -511,6 +533,7 @@ class Hub extends EventEmitter {
     if (e.pid) s.pid = e.pid;
     if (e.hwnd) s.hwnd = e.hwnd;
     // (A subagent reporting back is not Claude moving on from a question.)
+    if ((MOVED_ON.has(e.event) || e.event === 'PermissionRequest') && !e.notif) s.gaveUp.delete(e.agentId);
     if (MOVED_ON.has(e.event) && !e.notif) this.dropQuestions(s.id, e.agentId, TOOL_ENDS.has(e.event) ? e.tool : '');
     if (e.agentId) this.onAgentEvent(s, e);
     else this.onMainEvent(s, e);
@@ -568,8 +591,11 @@ class Hub extends EventEmitter {
         if (this.tooLate(s, kind, e)) break;
         // The notification has no agent id: a permission request from an agent
         // just before it means that agent is the one asking.
-        const a = s.asker && e.t - s.asker.at < ASKER_MS ? s.agents.get(s.asker.id) : null;
-        this.markNeeds(s, kind, e, a || null);
+        let from = s.asker && e.t - s.asker.at < ASKER_MS ? s.asker.id : '';
+        // Later than that: the oldest open question's, unless the main agent waits too.
+        const open = kind === 'permission' && !s.gaveUp.has('') ? this.openQuestions(s.id) : [];
+        if (!from && open.length && open.every((q) => q.agentId)) from = open[0].agentId;
+        this.markNeeds(s, kind, e, s.agents.get(from) || null);
         break;
       }
       case 'Stop': {
@@ -689,13 +715,14 @@ class Hub extends EventEmitter {
     if (a.state === 'done') return;
     a.state = 'done';
     a.endedAt = t;
+    s.gaveUp.delete(a.id);
     if (s.needsAgent === a.id) this.clearNeeds(s, t);
     if (s.state === 'waiting' && !this.active(s).length && !s.waitDoneAt) s.waitDoneAt = t;
   }
 
   // Claude's notification about a prompt that was answered just before it came.
   tooLate(s, kind, e) {
-    return kind === 'permission' && e.t <= s.settledAt && ![...this.questions.values()].some((q) => q.session === s.id);
+    return kind === 'permission' && e.t <= s.settledAt && !this.openQuestions(s.id).length;
   }
 
   markNeeds(s, kind, e, a) {
@@ -714,8 +741,17 @@ class Hub extends EventEmitter {
     this.add(s, 'needs');
   }
 
-  // The prompt was answered: back to work, or to waiting on subagents.
+  // The prompt was answered: back to work, or to waiting on subagents. Unless an
+  // older one still waits in the terminal: then the peek goes on about that one.
   clearNeeds(s, t) {
+    if (s.gaveUp.size) {
+      const [agentId, tool] = [...s.gaveUp][0];
+      this.referNeeds(s, { agentId, tool });
+      if (this.current && this.current.p.kind === 'needs' && this.current.p.session === s.id) {
+        this.emit('peek', { ...this.payload(this.current.p), still: true });
+      }
+      return;
+    }
     s.needsKind = null;
     s.needsAgent = '';
     s.tool = '';

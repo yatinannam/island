@@ -411,6 +411,58 @@ test('a needs-you peek does not give way to one already answered on the island',
   assert.deepStrictEqual(h.peeks, [['question', 'web']], 'it stays up');
 });
 
+test('answering a subagent leaves an older prompt that islandctl gave up on', async (t) => {
+  for (const notified of [false, true]) { // with and without Claude's notification about the subagent
+    for (const here of [true, false]) {
+      t.mock.timers.reset();
+      const h = peekHub(t);
+      claude(h.hub, 'UserPromptSubmit');
+      const old = ask(h.hub);
+      claude(h.hub, 'Notification', { ntype: 'permission_prompt', t: Date.now() + 1 });
+      t.mock.timers.tick(600 * 1000);
+      old.close();
+      const sub = ask(h.hub, '00000000000000cc', { agentId: 'x1', agent: 'Explore', tool: 'Read' });
+      await h.pass(6000);
+      if (notified) claude(h.hub, 'Notification', { ntype: 'permission_prompt' });
+      if (here) h.hub.answer('00000000000000cc', 'allow'); else sub.close();
+      const what = `notified ${notified}, here ${here}`;
+      const s = h.hub.list()[0];
+      assert.deepStrictEqual([h.hub.claudeWaits, s.state, s.tool], [true, 'needs', 'Bash'], what);
+      assert.notStrictEqual(s.agents[0].state, 'needs', what);
+      assert.strictEqual(await shows(h), false, what);
+      claude(h.hub, 'PostToolUse', { agentId: 'x1', tool: 'Read' });
+      assert.strictEqual(h.hub.list()[0].state, 'needs', `${what}: the subagent going on is not an answer to it`);
+      claude(h.hub, 'PostToolUse', { tool: 'Bash', t: Date.now() + 1 });
+      assert.deepStrictEqual([h.hub.claudeWaits, h.hub.list()[0].state], [false, 'working'], what);
+    }
+  }
+});
+
+test('two open prompts of one session, answered in either order: over with the last', async (t) => {
+  for (const order of [['00000000000000aa', '00000000000000bb'], ['00000000000000bb', '00000000000000aa']]) {
+    t.mock.timers.reset();
+    const h = peekHub(t);
+    claude(h.hub, 'UserPromptSubmit');
+    ask(h.hub, '00000000000000aa');
+    claude(h.hub, 'Notification', { ntype: 'permission_prompt', t: Date.now() + 1 });
+    ask(h.hub, '00000000000000bb', { agentId: 'x1', agent: 'Explore' });
+    h.hub.answer(order[0], 'allow');
+    assert.strictEqual(h.hub.claudeWaits, true);
+    h.hub.answer(order[1], 'allow');
+    assert.strictEqual(h.hub.claudeWaits, false);
+  }
+});
+
+test('a subagent\'s prompt noticed long after it asked is still that subagent\'s', async (t) => {
+  const h = peekHub(t);
+  claude(h.hub, 'UserPromptSubmit');
+  const q = ask(h.hub, '00000000000000cc', { agentId: 'x1', agent: 'Explore' });
+  await h.pass(12000);
+  claude(h.hub, 'Notification', { ntype: 'permission_prompt' });
+  q.close();
+  assert.deepStrictEqual([h.hub.claudeWaits, h.hub.list()[0].state], [false, 'working']);
+});
+
 // ---- island.log ---------------------------------------------------------------------------
 
 test('the log says why a connection peek was held, dropped or shown, once each and never its name', async (t) => {
