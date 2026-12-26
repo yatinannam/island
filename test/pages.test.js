@@ -38,5 +38,14 @@ test('pages', { concurrency: 4, skip }, async (t) => {
       const { result, after } = await scene(t, 'olderPromptStays');
       assert.deepStrictEqual([result.status, after.status], ['Allowed', 'needs you · Bash']);
     }),
+    t.test('a long device name never cuts Connected or Disconnected', async (t) => {
+      const { peeks, banners, tool } = await scene(t, 'longNames');
+      for (const p of peeks) {
+        assert.deepStrictEqual([p.statusCut, p.overflow], [false, false], `${p.label}: ${p.status}`);
+        assert.ok(p.labelWidth > 40, `${p.label}: ${p.labelWidth}`);
+      }
+      for (const b of banners) assert.deepStrictEqual([b.statusCut, b.width <= 280], [false, true], b.status);
+      assert.ok(tool.labelWidth > 100, `a tool's name does not push the project out: ${tool.labelWidth}`);
+    }),
   ]);
 });

@@ -130,7 +130,7 @@
       case 'connected': case 'disconnected': return {
         icon: p.icon === 'bt' ? ICONS.bt : ICONS.wifi, status: p.kind === 'connected' ? 'Connected' : 'Disconnected', detail: '',
       };
-      default: return { icon: ICONS.warn, status: p.tool ? `needs you · ${toolName(p.tool)}` : 'needs you', detail: '' };
+      default: return { icon: ICONS.warn, status: p.tool ? `needs you · ${toolName(p.tool)}` : 'needs you', detail: '', long: !!p.tool };
     }
   }
 
@@ -221,7 +221,7 @@
           $(id).textContent = text;
         }
         $('pillDetail').textContent = parts.detail;
-        fitPill();
+        fitPill(parts.long);
       }
     }
     body.classList.add('peek');
@@ -230,18 +230,20 @@
   // The status comes whole before the detail: flex shrinks both a little, and
   // "finished" read "finish…", "Always allowed" read "Always allow…". So when
   // the status would be cut, it stops shrinking and the detail gives way (or
-  // goes, when only a sliver would be left). Sub-pixel: a fraction of a pixel
-  // short is enough for the "…", and scrollWidth rounds.
-  function fitPill() {
+  // goes, when only a sliver would be left), and then the name (a long device
+  // name made it "Disconne…"). long: the status has a tool's name in it, of any
+  // length, so without a detail it is the one to be cut. Sub-pixel: a fraction of
+  // a pixel short is enough for the "…", and scrollWidth rounds.
+  function fitPill(long = false) {
     const st = $('pillStatus'), dt = $('pillDetail');
     st.style.flexShrink = '';
     dt.hidden = false;
-    if (!dt.textContent) return;
+    if (!dt.textContent && long) return;
     const text = document.createRange();
     text.selectNodeContents(st);
     if (text.getBoundingClientRect().width <= st.getBoundingClientRect().width + 0.01) return;
     st.style.flexShrink = '0';
-    if (dt.getBoundingClientRect().width < 40) dt.hidden = true;
+    if (dt.textContent && dt.getBoundingClientRect().width < 40) dt.hidden = true;
   }
 
   function fillAsk(q) {
