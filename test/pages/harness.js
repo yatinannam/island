@@ -82,6 +82,26 @@ const SCENES = {
     return { result, after: await js(PILL) };
   },
 
+  // The colors the dot was seen in, frame by frame: a new peek after another one's,
+  // then news about the same device in place.
+  async dotColors({ js, send }) {
+    const seen = async (p) => {
+      await js(`window.seen = []; window.watch = true; (function f() {
+        const dot = document.querySelector('#pill .link-dot'), c = getComputedStyle(dot).color;
+        if (document.getElementById('pillStatus').textContent === '${p.kind === 'connected' ? 'Connected' : 'Disconnected'}' && window.seen.at(-1) !== c) window.seen.push(c);
+        if (window.watch) requestAnimationFrame(f);
+      })(); 1`);
+      send('peek', p);
+      await sleep(500);
+      return js('window.watch = false; window.seen');
+    };
+    const first = await seen(connection(1, false));
+    send('peek', null);
+    await sleep(500);
+    const next = await seen(connection(2, true));
+    return { first, next, inPlace: await seen(connection(3, false)) };
+  },
+
   async longNames({ js, send, shot }) {
     const peeks = [], banners = [];
     let key = 0;

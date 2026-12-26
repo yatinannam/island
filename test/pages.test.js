@@ -34,6 +34,11 @@ test('pages', { concurrency: true, skip }, async (t) => {
         ['Allowed', 'ic-ok', false, false], ['Denied', 'ic-err', false, false], ['Already answered', 'ic-dim', false, false],
       ]);
     }),
+    t.test('a new peek\'s dot starts in its own color; only news in place fades over', async (t) => {
+      const { first, next, inPlace } = await scene(t, 'dotColors');
+      assert.deepStrictEqual([first.length, next.length], [1, 1], JSON.stringify({ first, next }));
+      assert.ok(inPlace.length > 2 && inPlace.at(-1) === first[0], JSON.stringify(inPlace));
+    }),
     t.test('an answer gives way to an older prompt that still waits', async (t) => {
       const { result, after } = await scene(t, 'olderPromptStays');
       assert.deepStrictEqual([result.status, after.status], ['Allowed', 'needs you · Bash']);

@@ -202,6 +202,7 @@
     // question and its answer too, has nothing of a connection's left.
     const pill = $('pill');
     const inPlace = isConnection(p) && pill.classList.contains('conn') && body.classList.contains('peek');
+    pill.classList.toggle('in-place', inPlace);
     pill.classList.toggle('conn', isConnection(p));
     pill.classList.toggle('off', p.kind === 'disconnected');
     const showingResult = result && (result.keep || Date.now() < result.until);

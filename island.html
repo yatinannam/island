@@ -446,14 +446,16 @@
   /* Wi-Fi and Bluetooth (droplet): plain symbols, faint when disconnected */
   .ic-link path { stroke: var(--label); stroke-width: 1.6; }
   .ic-link circle { fill: var(--label); }
-  .ic-link { transition: opacity 200ms ease; }
+  /* Only for news in place: a new peek's dot started in the last one's color */
+  .in-place .link-dot { transition: color 200ms ease; }
+  .in-place .ic-link { transition: opacity 200ms ease; }
   .off .ic-link { opacity: 0.45; }
   /* Beside the word Connected or Disconnected, on its line. A tiny light with a
      soft ring, so it doesn't pass for the camera and mic dots (flat, bigger, in
      the top right corner). */
   .link-dot {
     display: none; flex: none; width: 9px; height: 9px; margin: 1px -2px 0 1px;
-    color: var(--link-up); transition: color 200ms ease;
+    color: var(--link-up);
   }
   /* SVG: a CSS circle this small snaps to whole pixels and turns oval at 125 % */
   .link-dot svg { display: block; width: 100%; height: 100%; fill: currentColor; }
