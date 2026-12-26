@@ -463,6 +463,20 @@ test('a subagent\'s prompt noticed long after it asked is still that subagent\'s
   assert.deepStrictEqual([h.hub.claudeWaits, h.hub.list()[0].state], [false, 'working']);
 });
 
+test('an answered peek that shows the next session\'s question is not taken down for a connection', async (t) => {
+  const h = peekHub(t);
+  claude(h.hub, 'UserPromptSubmit');
+  claude(h.hub, 'UserPromptSubmit', { session: 's2', cwd: 'C:\\w\\web' });
+  ask(h.hub);
+  claude(h.hub, 'Notification', { ntype: 'permission_prompt', t: Date.now() + 1 });
+  await h.pass(500);
+  h.hub.answer('0123456789abcdef', 'allow');
+  ask(h.hub, '00000000000000dd', { session: 's2', cwd: 'C:\\w\\web' }); // the page shows it in this peek
+  h.hub.onConnection(bt('Headphones'));
+  await h.pass(4000);
+  assert.deepStrictEqual(h.peeks, [['permission', 'api']]);
+});
+
 // ---- island.log ---------------------------------------------------------------------------
 
 test('the log says why a connection peek was held, dropped or shown, once each and never its name', async (t) => {

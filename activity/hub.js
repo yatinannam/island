@@ -946,7 +946,7 @@ class Hub extends EventEmitter {
         if (elapsed >= (p.conn ? CONNECTION_PEEK_MS : FINISHED_PEEK_MS)) this.hide(false);
       } else if (elapsed >= YIELD_MS && this.queue.some((q) => q !== p && this.fresh(q))) {
         this.hide(true); // stays queued, comes back after the others
-      } else if (!this.waitingNeeds(p) && this.waitingConnections().length
+      } else if (!this.waitingNeeds(p) && !this.claudeWaits && this.waitingConnections().length
           && now - this.sessions.get(p.session).answeredAt >= ANSWERED_MS) {
         this.answered(this.sessions.get(p.session), now); // only the answer's result: a connection may show
         this.emitSessions();
