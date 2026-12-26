@@ -123,6 +123,7 @@ class Hub extends EventEmitter {
     this.queue = [];          // peeks waiting or showing
     this.current = null;      // { p, elapsed }
     this.nextAt = 0;
+    this.resultUntil = 0;     // a peek shows an answer's result until then, also when Claude moved on
     this.banner = { until: 0, device: undefined }; // the last one sent, and until when it shows
     this.islandOpen = false;
     this.locked = false;
@@ -454,6 +455,7 @@ class Hub extends EventEmitter {
     // "Always" only with the rule the island showed.
     if (answer === 'always' && !q.always) return false;
     this.forget(q);
+    if (this.current) this.resultUntil = Date.now() + ANSWERED_MS;
     try { q.sock.end(JSON.stringify({ id, answer }) + '\n'); } catch { /* closed meanwhile */ }
     this.settle(q, true);
     this.log('activity: answered', answer, 'for', this.label(this.sessions.get(q.session) || { project: '?', num: 1 }));
@@ -892,7 +894,7 @@ class Hub extends EventEmitter {
     const fresh = this.queue.filter((q) => this.fresh(q));
     const claude = fresh.find((q) => q.kind === 'needs') || fresh[0] || this.queue.find((q) => this.waitingNeeds(q));
     if (claude) return claude;
-    return (!this.claudeWaits && this.waitingConnections()[0]) || null;
+    return (!this.claudeWaits && Date.now() >= this.resultUntil && this.waitingConnections()[0]) || null;
   }
 
   async schedule() {
@@ -950,7 +952,7 @@ class Hub extends EventEmitter {
     }
     if (this.current || !this.queue.length || now < this.nextAt) return;
     if (this.locked) { this.queue.forEach((q) => { q.held = true; }); this.holdConnections('PC locked or asleep'); return; }
-    if (!this.pick()) { this.holdConnections('Claude waits for you'); return; }
+    if (!this.pick()) { this.holdConnections(this.claudeWaits ? 'Claude waits for you' : 'an answer shows'); return; }
     const st = await this.readState();
     if (this.busy) { this.holdBusy(st); return; }
     if (this.current || this.islandOpen || this.locked) return; // changed while waiting

@@ -546,6 +546,23 @@ test('a connection waiting for a banner shows as a peek when the island closes f
   assert.deepStrictEqual(h.peeks, [['connected', 'Home_5G']]);
 });
 
+test('an answer keeps its moment also when Claude moves on at once and a connection waits', async (t) => {
+  const h = peekHub(t);
+  const at = [];
+  h.hub.on('peek', () => at.push(Date.now()));
+  claude(h.hub, 'UserPromptSubmit');
+  ask(h.hub);
+  claude(h.hub, 'Notification', { ntype: 'permission_prompt', t: Date.now() + 1 });
+  await h.pass(500);
+  h.hub.onConnection(bt('Headphones'));
+  const answered = Date.now();
+  h.hub.answer('0123456789abcdef', 'allow');
+  claude(h.hub, 'PostToolUse', { tool: 'Bash', t: Date.now() + 2 });
+  await h.pass(3000);
+  assert.deepStrictEqual(h.peeks, [['permission', 'api'], null, ['connected', 'Headphones']]);
+  assert.ok(at[2] - answered >= 1500, `${at[2] - answered} ms`); // the page shows "Allowed" for a second
+});
+
 // ---- island.log ---------------------------------------------------------------------------
 
 test('the log says why a connection peek was held, dropped or shown, once each and never its name', async (t) => {
