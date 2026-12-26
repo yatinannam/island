@@ -822,10 +822,16 @@ class Hub extends EventEmitter {
     };
   }
 
+  // A peek of Claude's that waits for its first turn. Not one already answered on
+  // the island: that one never gets a turn, so nothing may give way to it.
+  fresh(q) {
+    return !q.shown && !q.conn && (q.kind !== 'needs' || this.waitingNeeds(q));
+  }
+
   // Pick what shows next: needs-you not shown yet, then others in order,
   // then needs-you peeks that already had a turn, then connections.
   pick() {
-    const fresh = this.queue.filter((q) => !q.shown && !q.conn && (q.kind !== 'needs' || this.waitingNeeds(q)));
+    const fresh = this.queue.filter((q) => this.fresh(q));
     const claude = fresh.find((q) => q.kind === 'needs') || fresh[0] || this.queue.find((q) => this.waitingNeeds(q));
     if (claude) return claude;
     return (!this.claudeWaits && this.waitingConnections()[0]) || null;
@@ -902,7 +908,7 @@ class Hub extends EventEmitter {
       const { p, elapsed } = this.current;
       if (p.kind !== 'needs') {
         if (elapsed >= (p.conn ? CONNECTION_PEEK_MS : FINISHED_PEEK_MS)) this.hide(false);
-      } else if (elapsed >= YIELD_MS && this.queue.some((q) => q !== p && !q.shown && !q.conn)) {
+      } else if (elapsed >= YIELD_MS && this.queue.some((q) => q !== p && this.fresh(q))) {
         this.hide(true); // stays queued, comes back after the others
       } else if (!this.waitingNeeds(p) && this.waitingConnections().length
           && now - this.sessions.get(p.session).answeredAt >= ANSWERED_MS) {

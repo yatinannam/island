@@ -396,6 +396,21 @@ test('a dismissed permission peek whose question is still open keeps connections
   assert.strictEqual(await shows(h), false);
 });
 
+// ---- several of Claude's prompts at once -------------------------------------------------
+
+test('a needs-you peek does not give way to one already answered on the island', async (t) => {
+  const h = peekHub(t);
+  claude(h.hub, 'UserPromptSubmit');
+  claude(h.hub, 'UserPromptSubmit', { session: 's2', cwd: 'C:\\w\\web' });
+  ask(h.hub);
+  claude(h.hub, 'Notification', { session: 's2', ntype: 'elicitation_dialog', t: Date.now() + 1 });
+  await h.pass(500);
+  claude(h.hub, 'Notification', { ntype: 'permission_prompt', t: Date.now() + 1 });
+  assert.strictEqual(h.hub.answer('0123456789abcdef', 'allow'), true); // before its peek's turn
+  await h.pass(20000);
+  assert.deepStrictEqual(h.peeks, [['question', 'web']], 'it stays up');
+});
+
 // ---- island.log ---------------------------------------------------------------------------
 
 test('the log says why a connection peek was held, dropped or shown, once each and never its name', async (t) => {
