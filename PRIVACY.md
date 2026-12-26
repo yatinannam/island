@@ -1,6 +1,6 @@
 # Privacy policy
 
-*Last updated: 2026-12-25. Applies to island for Windows, from the Microsoft Store and from GitHub.*
+*Last updated: 2026-12-26. Applies to island for Windows, from the Microsoft Store and from GitHub.*
 
 **island collects no personal information.** It has no accounts, no analytics, no advertising and no server of its own. What it reads stays on your PC.
 
@@ -23,7 +23,6 @@ Your settings, the shelf list and a small log of times (no titles, file names, n
 
 - **From the Microsoft Store:** nothing is sent by island. The Store installs and updates it under [Microsoft's privacy statement](https://privacy.microsoft.com/privacystatement).
 - **From GitHub:** island asks GitHub for the latest version every few hours and downloads updates from there. GitHub sees this like any download, under [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement). Turn off *Update automatically* to stop it.
-- **When you click *Install* on the Control Center tab**, island opens droplet's download page on GitHub in your browser.
 - **When you click an artist's name** while Spotify plays, island opens that artist in your Spotify app.
 
 ## Changes to other apps

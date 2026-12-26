@@ -107,9 +107,9 @@ Settings, the shelf and a small timing log are stored in `%APPDATA%\island`. Uni
 
 Settings include the background (glass or solid), transparency, album-art tint, open and close delays, starting with Windows, keeping the tray icon on the taskbar, the camera and mic dot, clearing the shelf, Claude Code (with where its usage shows), and updates.
 
-Settings have two tabs. **Island** holds all of the above. **Control Center** is for droplet: if it is not installed, *Install* opens its download page in your browser; if it is installed but off, a switch starts it; while it runs, the tab opens droplet's own settings in the same place.
+With droplet installed, Settings have two tabs. **Island** holds all of the above. **Control Center** opens droplet's own settings in the same place, or, while droplet is off, shows a switch that starts it.
 
-With droplet installed, the Island tab also has **Wi-Fi and Bluetooth**, the switch for its peeks. They are silent, last 2.5 seconds, wait up to 10 seconds for a fullscreen app or Do Not Disturb to end (after that they are dropped), and never appear while Claude Code needs you.
+The Island tab then also has **Wi-Fi and Bluetooth**, the switch for its peeks. They are silent, last 2.5 seconds, wait up to 10 seconds for a fullscreen app or Do Not Disturb to end (after that they are dropped), and never appear while Claude Code needs you.
 
 ## Claude Code
 
