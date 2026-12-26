@@ -15,7 +15,6 @@
 | Which apps use the camera or microphone right now | To show the camera and mic dot | No. island never opens the camera or microphone itself |
 | Files you drop on the shelf | To show them and let you drag them out again | Their locations are kept on your PC until you remove them. Images dragged from a browser are stored in island's own folder and deleted when you clear them |
 | Claude Code sessions, only if you turn *Claude Code* on: project folder names, status, tool names, permission questions and your plan's usage percentages | To show your sessions and let you answer questions | No, only in memory |
-
 | With droplet, a separate Control Center app, installed: the name of a Wi-Fi network or Bluetooth device when it connects or disconnects, sent by droplet | To show it for a few seconds. You can turn this off in Settings | No, only in memory |
 
 Your settings, the shelf list and a small log of times (no titles, file names, network or device names, or Claude Code text) are stored on your PC.
