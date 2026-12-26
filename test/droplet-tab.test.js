@@ -64,6 +64,18 @@ test('the tab clicked again while it starts: the start goes on, and never sticks
   }
 });
 
+test('not installed, or removed since: back to our own tab, nothing is opened', async (t) => {
+  const { d, tab, pass } = make(t);
+  await tab.show();
+  d.installed = false;
+  tab.start();
+  await pass(100);
+  assert.deepStrictEqual([tab.tab, tab.starting, d.opened, d.seen.at(-1)], ['island', false, 0, ['island', false]]);
+  await tab.show();
+  await pass(500);
+  assert.deepStrictEqual([tab.tab, d.opened, d.hidden], ['island', 0, 0]);
+});
+
 test('back on our own tab, or closed, while it starts: forgotten', async (t) => {
   const { d, tab, pass } = make(t);
   await tab.show();

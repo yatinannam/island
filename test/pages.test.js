@@ -25,10 +25,10 @@ function scene(t, name) {
 }
 
 // Each scene is its own process and mostly waits.
-test('pages', { concurrency: 4, skip }, async (t) => {
+test('pages', { concurrency: true, skip }, async (t) => {
   await Promise.all([
     t.test('an answer after a connection peek has no connection dot', async (t) => {
-      const got = await scene(t, 'answerAfterConnection');
+      const got = await Promise.all(['allowed', 'denied', 'tooLate'].map((name) => scene(t, name)));
       for (const g of got) assert.deepStrictEqual([g.connection.dot, g.connection.off, g.connection.icon], [true, true, 'ic-link']);
       assert.deepStrictEqual(got.map((g) => [g.result.status, g.result.icon, g.result.dot, g.result.off]), [
         ['Allowed', 'ic-ok', false, false], ['Denied', 'ic-err', false, false], ['Already answered', 'ic-dim', false, false],
@@ -46,6 +46,18 @@ test('pages', { concurrency: 4, skip }, async (t) => {
       }
       for (const b of banners) assert.deepStrictEqual([b.statusCut, b.width <= 280], [false, true], b.status);
       assert.ok(tool.labelWidth > 100, `a tool's name does not push the project out: ${tool.labelWidth}`);
+    }),
+    t.test('settings: the Control Center tab only with droplet installed, and nothing else moves without it', async (t) => {
+      const s = await scene(t, 'settings');
+      for (const k of ['without', 'withoutClaude', 'removed']) {
+        assert.deepStrictEqual([s[k].tabs, s[k].island, s[k].droplet, s[k].peeks], [false, true, false, false], k);
+      }
+      assert.strictEqual(s.removed.height, s.without.height);
+      // Yatin's 1080p screen at 125 % has room for 792 (816 less a 12 px gap on both sides).
+      assert.ok(s.without.height <= 792 && !s.without.scrolls, `${s.without.height}`);
+      assert.deepStrictEqual([s.installed.tabs, s.installed.island, s.installed.peeks], [true, true, true]);
+      for (const k of ['off', 'starting']) assert.deepStrictEqual([s[k].tabs, s[k].island, s[k].droplet, s[k].on], [true, false, true, true], k);
+      assert.ok(!Object.values(s).some((x) => x.install), 'nothing to install from here');
     }),
   ]);
 });

@@ -47,32 +47,26 @@ const BANNER = `(() => {
 })()`;
 const click = (label) => `[...document.querySelectorAll('#askbox .ask-btns button')].find((b) => b.textContent === '${label}').click(); 1`;
 
+async function answerAfterConnection({ js, send, shot }, answer) {
+  send('peek', connection(1, false));
+  await sleep(400);
+  const before = await js(PILL);
+  send('peek', null);
+  await sleep(100);
+  send('activity', activity([question()]));
+  send('peek', needs(2));
+  await sleep(700); // Allow counts from 500 ms on
+  await js(click(answer));
+  await sleep(250);
+  await shot(`answer-${scene}`);
+  return { connection: before, result: await js(PILL) };
+}
+
 const SCENES = {
   // A connection peek, then Claude's question answered on the island.
-  async answerAfterConnection({ js, send, shot }) {
-    const got = [];
-    for (const [answer, taken] of [['Allow', true], ['Deny', true], ['Allow', false]]) {
-      const n = got.length * 10;
-      send('activity', activity([]));
-      send('peek', connection(n + 1, false));
-      await sleep(400);
-      got.push({ connection: await js(PILL) });
-      send('peek', null);
-      await sleep(100);
-      send('activity', activity([question()]));
-      send('peek', needs(n + 2));
-      await sleep(700); // Allow counts from 500 ms on
-      this.accept = taken;
-      await js(click(answer));
-      await sleep(250);
-      got.at(-1).result = await js(PILL);
-      await shot(`answer-${got.length}`);
-      send('activity', activity([]));
-      send('peek', null);
-      await sleep(1100);
-    }
-    return got;
-  },
+  allowed: (w) => answerAfterConnection(w, 'Allow'),
+  denied: (w) => answerAfterConnection(w, 'Deny'),
+  tooLate: (w) => answerAfterConnection(w, 'Allow'), // answered in the terminal a moment before
 
   // Answered here while an older prompt of the session still waits in the terminal.
   async olderPromptStays({ js, send }) {
@@ -111,15 +105,57 @@ const SCENES = {
   },
 };
 
+// The settings as main sends them (settingsPayload). Heights as the page reports
+// them, for a flyout 360 wide.
+async function settings() {
+  const payload = (over = {}, claude = 'off') => ({
+    values: {
+      glass: true, transparency: 35, songColor: 22, openDelay: 150, closeDelay: 120, claudeSound: true, autoUpdate: true,
+      privacyDot: true, privacyClosed: false, claudeUsagePos: 'bottom', connectionPeeks: true,
+    },
+    store: false, startWithWindows: true, trayShown: true, windowsTransparency: true, forceSolid: false, pinned: false,
+    accent: '#0078d4', shelfCount: 0, version: '1.1.0', claude: { status: claude, available: true, aliasOff: false, installed: true, error: '' },
+    update: { status: 'idle', enabled: true }, tab: 'island', droplet: { installed: false, starting: false }, ...over,
+  });
+  let height = 0;
+  const actions = [];
+  ipcMain.handle('settings-get', () => payload());
+  ipcMain.on('settings-size', (_e, h) => { height = h; });
+  ipcMain.on('settings-action', (_e, a) => actions.push(a));
+  const { js, send, shot } = await open('settings.html', 'settings-preload.js', 360, 792);
+  send('settings-shown');
+  const seen = {};
+  for (const [name, p] of Object.entries({
+    without: payload(),
+    withoutClaude: payload({}, 'on'),
+    installed: payload({ droplet: { installed: true, starting: false } }),
+    installedClaude: payload({ droplet: { installed: true, starting: false } }, 'on'),
+    off: payload({ tab: 'droplet', droplet: { installed: true, starting: false } }),
+    starting: payload({ tab: 'droplet', droplet: { installed: true, starting: true } }),
+    removed: payload({ tab: 'droplet' }), // uninstalled while its tab was open
+  })) {
+    send('settings', p);
+    await sleep(300);
+    seen[name] = await js(`(() => {
+      const shown = (id) => { const e = document.getElementById(id); return !!e && e.getClientRects().length > 0; };
+      const s = document.getElementById('scroll');
+      return { tabs: shown('tabs'), island: shown('pageIsland'), droplet: shown('pageDroplet'), peeks: shown('connectionCard'), on: shown('droplet'),
+        scrolls: s.scrollHeight > s.clientHeight, install: document.body.innerText.includes('Install') };
+    })()`);
+    seen[name].height = height;
+    await shot(`settings-${name}`);
+  }
+  await js("(document.getElementById('droplet') || { click() {} }).click(); 1");
+  await sleep(100);
+  return { ...seen, actions };
+}
+
 async function island() {
-  let scenario;
   ipcMain.handle('snapshot', async () => ({
     config: { glass: false, dark: true, transparency: 35, songColor: 0 }, media: null, art: null, shelf: [], activity: activity([]),
   }));
-  ipcMain.handle('activity-answer', () => scenario.accept !== false);
-  const w = await open('island.html', 'preload.js', 476, 264);
-  scenario = SCENES[scene];
-  return scenario.call(scenario, w);
+  ipcMain.handle('activity-answer', () => scene !== 'tooLate');
+  return SCENES[scene](await open('island.html', 'preload.js', 476, 264));
 }
 
 async function open(page, preload, width, height, zoom = 1.25) {
@@ -140,7 +176,7 @@ async function open(page, preload, width, height, zoom = 1.25) {
   };
 }
 
-app.whenReady().then(island).then((r) => {
+app.whenReady().then(() => (scene === 'settings' ? settings() : island())).then((r) => {
   fs.writeFileSync(out, JSON.stringify(r));
   app.exit(0);
 }, (e) => { console.error(e); app.exit(1); });

@@ -1,7 +1,7 @@
 // The Control Center tab in island's settings (droplet, activity/droplet.js).
 // droplet has its own settings. While it runs, the tab opens them in this very
 // place and ours close, so the two feel like one window; the tab's page is only
-// for when it is not installed, or off.
+// for when it is off. Without droplet there is no tab.
 //
 // No Electron in here; main.js passes what it needs:
 //   installed()     asks again whether droplet is installed
@@ -23,8 +23,9 @@ class DropletTab {
   // The tab was clicked.
   async show() {
     if (this.starting) return; // clicked again: the start goes on, and closes ours when it is up
+    if (this.gone()) return;
     const mine = ++this.attempt;
-    const running = this.ctx.installed() && await this.ctx.running();
+    const running = await this.ctx.running();
     if (mine !== this.attempt) return; // closed, or another tab picked, meanwhile
     if (running && await this.ctx.open()) { setTimeout(this.ctx.hide, 150); return; }
     this.tab = 'droplet';
@@ -35,7 +36,7 @@ class DropletTab {
   // when those take the focus, at the latest a moment after droplet is up. If it
   // never comes up, the switch goes back to off.
   async start() {
-    if (this.starting) return;
+    if (this.starting || this.gone()) return;
     const mine = ++this.attempt;
     this.starting = true;
     this.ctx.changed();
@@ -51,6 +52,14 @@ class DropletTab {
     this.starting = false;
     if (up) this.ctx.hide();
     else this.ctx.changed();
+  }
+
+  // Removed since the settings opened: its tab goes.
+  gone() {
+    if (this.ctx.installed()) return false;
+    this.reset();
+    this.ctx.changed();
+    return true;
   }
 
   // Our own tab, and whatever was going on is forgotten.

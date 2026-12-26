@@ -105,10 +105,11 @@
   .seg button.on { background: var(--accent-ui); color: var(--on-accent); font-weight: 600; }
   .seg.disabled { opacity: 0.45; pointer-events: none; }
 
-  /* Island | Control Center (droplet): full width, under the header */
+  /* Island | Control Center (droplet, only while it is installed): full width, under the header */
   .tabs { margin-top: 10px; }
   .tabs button { flex: 1; text-align: center; }
-  .page { margin-top: 6px; }
+  .page { margin-top: 10px; }
+  .tabs:not([hidden]) ~ .page { margin-top: 6px; }
   /* droplet's page keeps the height of ours: the flyout hangs from the taskbar, so
      a shorter one would pull the tabs away from under the cursor */
   .on-droplet .scroll { flex: 1; display: flex; flex-direction: column; }
@@ -117,8 +118,6 @@
   .about svg { width: 32px; height: 32px; color: var(--text); margin-bottom: 8px; }
   .about .big { font-size: 16px; line-height: 22px; font-weight: 600; }
   .about .desc { margin-top: 6px; }
-  .about .btn { margin-top: 16px; min-width: 120px; background: var(--accent-ui); color: var(--on-accent); border-color: transparent; }
-  .about .btn:hover { filter: brightness(1.06); }
 
   /* Standard button */
   .btn {
@@ -194,20 +193,19 @@
       <span class="ver" id="version"></span>
     </header>
 
-    <div class="seg tabs" id="tabs" role="tablist">
+    <div class="seg tabs" id="tabs" role="tablist" hidden>
       <button role="tab" id="tabIsland" aria-controls="pageIsland">Island</button>
       <button role="tab" id="tabDroplet" aria-controls="pageDroplet">Control Center</button>
     </div>
 
-    <!-- Only while droplet is not installed, or off: running, the tab opens its own settings -->
+    <!-- Only while droplet is off: running, the tab opens its own settings -->
     <div class="page" id="pageDroplet" role="tabpanel" aria-labelledby="tabDroplet" hidden>
       <div class="about">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="4.6" rx="2.3"/><circle cx="11.9" cy="4.8" r="1"/><rect x="1.5" y="9" width="13" height="4.6" rx="2.3"/><circle cx="4.1" cy="11.3" r="1"/></svg>
         <div class="big">Control Center</div>
-        <div class="desc" id="dropletAbout"></div>
-        <button class="btn" id="dropletInstall" title="Opens droplet’s download page">Install</button>
+        <div class="desc">Wi-Fi, Bluetooth, brightness and sound, in a panel that drops from the top of the screen.</div>
       </div>
-      <div class="card" id="dropletCard">
+      <div class="card">
         <div class="row" id="dropletRow">
           <div class="text">
             <div>Control Center</div>
@@ -471,7 +469,9 @@
     reportSize();
   }
 
-  function renderDroplet(d, shown) {
+  function renderDroplet(d, picked) {
+    const shown = picked && d.installed;
+    $('tabs').hidden = !d.installed;
     for (const [tab, page, on] of [['tabIsland', 'pageIsland', !shown], ['tabDroplet', 'pageDroplet', shown]]) {
       $(tab).classList.toggle('on', on);
       $(tab).setAttribute('aria-selected', String(on));
@@ -481,11 +481,6 @@
     if (shown !== document.body.classList.contains('on-droplet')) $('scroll').scrollTop = 0;
     document.body.classList.toggle('on-droplet', shown);
     $('connectionCard').hidden = !d.installed;
-    $('dropletInstall').hidden = d.installed;
-    $('dropletCard').hidden = !d.installed;
-    $('dropletAbout').textContent = d.installed
-      ? 'Wi-Fi, Bluetooth, brightness and sound, in a panel that drops from the top of the screen.'
-      : 'Wi-Fi, Bluetooth, brightness and sound, in a panel that drops from the top of the screen. It is a free app of its own, droplet, and works together with island.';
     $('dropletNote').textContent = d.starting ? 'Starting…' : 'Starts droplet and shows its settings';
     setSwitch('droplet', d.starting);
     $('dropletRow').style.pointerEvents = d.starting ? 'none' : '';
@@ -544,7 +539,6 @@
     other.focus();
     other.click();
   });
-  $('dropletInstall').addEventListener('click', () => window.settings.action('droplet-install'));
   $('droplet').addEventListener('click', () => window.settings.action('droplet-on'));
   $('connectionPeeks').addEventListener('click', () => window.settings.set({ connectionPeeks: !(state && state.values.connectionPeeks) }));
   $('startup').addEventListener('click', () => {

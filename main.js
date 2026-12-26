@@ -490,7 +490,8 @@ function refreshPipe() {
   dropletInstalled = droplet.installed(app);
   if (dropletInstalled !== was) {
     log('droplet', dropletInstalled ? 'installed' : 'not installed');
-    sendSettings(); // the peeks' switch comes and goes with it
+    if (!dropletInstalled) dropletTab.reset();
+    sendSettings(); // its tab and the peeks' switch come and go with it
   }
   hub.setSources({ claude: claudeStatus !== 'off', droplet: dropletInstalled && settings.values.connectionPeeks });
 }
@@ -1073,9 +1074,7 @@ ipcMain.on('settings-action', (_e, action) => {
   } else if (action === 'tab-droplet') {
     dropletTab.show();
   } else if (action === 'droplet-on') {
-    if (droplet.installed(app)) dropletTab.start();
-  } else if (action === 'droplet-install') {
-    shell.openExternal(droplet.DOWNLOAD_PAGE).catch((e) => log('droplet page:', e.message));
+    dropletTab.start();
   } else if (action === 'update-check') {
     if (UPDATES) updater.check();
   } else if (action === 'update-install') {

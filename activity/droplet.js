@@ -5,8 +5,6 @@
 
 const SCHEME = 'prahaar-droplet';
 const EXE = 'droplet';      // droplet.exe, from its installer and from the Store
-// Opened in the browser, never downloaded or run from here.
-const DOWNLOAD_PAGE = 'https://github.com/Prahaar123/droplet/releases/latest';
 
 const KINDS = new Set(['wifi', 'bt']);
 const MAX_LINE = 4096;
@@ -41,4 +39,4 @@ const installed = (app) => app.getApplicationNameForProtocol(`${SCHEME}://`) !==
 // Its settings with their top left corner there (DIP). Starts droplet when it isn't running.
 const settingsLink = (x, y) => `${SCHEME}://settings?x=${Math.round(x)}&y=${Math.round(y)}`;
 
-module.exports = { isLine, parseConnection, installed, settingsLink, EXE, DOWNLOAD_PAGE };
+module.exports = { isLine, parseConnection, installed, settingsLink, EXE };
