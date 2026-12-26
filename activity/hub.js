@@ -271,9 +271,28 @@ class Hub extends EventEmitter {
       at: Date.now(), shown: 0, held: false, bannered: false, chimed: false,
     };
     this.queue.push(p);
-    if (!showing) { this.schedule(); return; }
-    // Its last news still shows: the peek stays down and changes in place, with its
-    // full time again.
+    if (showing) this.changeInPlace(p);
+    else this.schedule();
+  }
+
+  // The last news about this device still shows: the peek stays down and changes in
+  // place, with its full time again. By the rules of a new peek: a fullscreen app or
+  // Do Not Disturb since then ends it, and when others wait it is not made longer,
+  // so a device that keeps coming and going can't hold them up.
+  async changeInPlace(p) {
+    p.changing = true;
+    const st = await this.readState();
+    p.changing = false;
+    if (!this.queue.includes(p) || p.shown) return; // even newer news, or switched off, meanwhile
+    const showing = this.current && this.current.p;
+    if (!showing || showing.device !== p.device) { this.schedule(); return; }
+    if (this.busy) {
+      this.noteConnection(showing, `removed, ${busyWhy(st)}`);
+      this.holdBusy(st);
+      this.hide(false);
+      return;
+    }
+    if (this.queue.some((q) => this.fresh(q)) || this.waitingConnections().length > 1) return; // its turn comes
     this.noteConnection(showing, 'replaced, newer news');
     this.queue = this.queue.filter((q) => q !== showing);
     p.shown = 1;
@@ -300,6 +319,7 @@ class Hub extends EventEmitter {
 
   holdConnections(why) {
     for (const q of this.waitingConnections()) {
+      if (q.changing) continue; // about to show in place
       q.heldBy = why;
       this.noteConnection(q, `held, ${why}`);
     }
@@ -886,6 +906,21 @@ class Hub extends EventEmitter {
     }
   }
 
+  // Asks Windows whether peeks have to wait now (busy).
+  async readState() {
+    const st = await this.ctl.state();
+    this.lastPoll = Date.now();
+    // dnd: Windows' quiet-hours profile (1 = Do Not Disturb, 2 = alarms only);
+    // the notification state alone does not show Do Not Disturb.
+    this.busy = !!st && (HOLD_QUNS.has(st.quns) || st.dnd > 0);
+    return st;
+  }
+
+  holdBusy(st) {
+    this.queue.forEach((q) => { q.held = true; });
+    this.holdConnections(busyWhy(st));
+  }
+
   async scheduleOnce() {
     const now = Date.now();
     // Held too long: only listed.
@@ -906,16 +941,8 @@ class Hub extends EventEmitter {
     if (this.current || !this.queue.length || now < this.nextAt) return;
     if (this.locked) { this.queue.forEach((q) => { q.held = true; }); this.holdConnections('PC locked or asleep'); return; }
     if (!this.pick()) { this.holdConnections('Claude waits for you'); return; }
-    const st = await this.ctl.state();
-    this.lastPoll = Date.now();
-    // dnd: Windows' quiet-hours profile (1 = Do Not Disturb, 2 = alarms only);
-    // the notification state alone does not show Do Not Disturb.
-    this.busy = !!st && (HOLD_QUNS.has(st.quns) || st.dnd > 0);
-    if (this.busy) {
-      this.queue.forEach((q) => { q.held = true; });
-      this.holdConnections(HOLD_QUNS.has(st.quns) ? `fullscreen app or presentation (${st.quns})` : 'Do Not Disturb');
-      return;
-    }
+    const st = await this.readState();
+    if (this.busy) { this.holdBusy(st); return; }
     if (this.current || this.islandOpen || this.locked) return; // changed while waiting
     const p = this.pick();
     if (!p) return;
@@ -1093,6 +1120,8 @@ function flooded(burst, now, max) {
   if (now - burst.at > 1000) { burst.at = now; burst.n = 0; }
   return ++burst.n > max;
 }
+
+const busyWhy = (st) => (HOLD_QUNS.has(st.quns) ? `fullscreen app or presentation (${st.quns})` : 'Do Not Disturb');
 
 function rank(s) {
   return { needs: 0, working: 1, waiting: 1, failed: 2, finished: 2, idle: 3, stopped: 4 }[s.state] ?? 3;

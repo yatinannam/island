@@ -112,8 +112,9 @@ test('newer news about the device that shows changes the peek in place, for its 
   let asked = 0;
   hub.ctl = { state: async () => { asked++; return { quns: 5, dnd: 0 }; } };
   hub.onConnection(wifi('Home_5G'));
+  await tick();
   assert.deepStrictEqual(peeks, [['disconnected', 'Home_5G'], ['connected', 'Home_5G']], 'at once, never retracted in between');
-  assert.strictEqual(asked, 0);
+  assert.strictEqual(asked, 1, 'fullscreen and Do Not Disturb, as for a new peek');
   await pass(2250);
   assert.strictEqual(peeks.length, 2);
   await pass(500);
@@ -475,6 +476,38 @@ test('an answered peek that shows the next session\'s question is not taken down
   h.hub.onConnection(bt('Headphones'));
   await h.pass(4000);
   assert.deepStrictEqual(h.peeks, [['permission', 'api']]);
+});
+
+test('in-place news still asks for fullscreen and Do Not Disturb', async (t) => {
+  for (const hold of [{ quns: 3 }, { dnd: 1 }]) {
+    t.mock.timers.reset();
+    const h = peekHub(t);
+    h.hub.onConnection(bt('Headphones'));
+    await h.pass(500);
+    Object.assign(h.state, hold);
+    for (let i = 0; i < 5; i++) { // drops and comes back every 2 s
+      h.hub.onConnection(bt('Headphones', i % 2 === 1));
+      await h.pass(2000);
+    }
+    assert.deepStrictEqual(h.peeks, [['connected', 'Headphones'], null], JSON.stringify(hold));
+    Object.assign(h.state, { quns: 5, dnd: 0 });
+    await h.pass(2250);
+    assert.deepStrictEqual(h.peeks[2], ['disconnected', 'Headphones'], 'the latest, afterwards');
+  }
+});
+
+test('a device that keeps coming and going does not hold up what waits behind it', async (t) => {
+  const h = peekHub(t);
+  claude(h.hub, 'UserPromptSubmit');
+  await h.pass(12000);
+  h.hub.onConnection(bt('Headphones'));
+  await h.pass(500);
+  claude(h.hub, 'Stop');
+  for (let i = 0; i < 4; i++) {
+    h.hub.onConnection(bt('Headphones', i % 2 === 1));
+    await h.pass(1500);
+  }
+  assert.deepStrictEqual(h.peeks.slice(0, 3), [['connected', 'Headphones'], null, ['finished', 'api']]);
 });
 
 // ---- island.log ---------------------------------------------------------------------------
