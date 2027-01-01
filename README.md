@@ -36,6 +36,12 @@ Drop files, folders or images from a browser onto the island, and drag them into
 
 <img src="docs/images/shelf.png" alt="Shelf page with five files">
 
+### Calendar, notes and tasks
+
+Click the calendar button in the island's corner for a month view. Pick a date to write a note and keep a task list for it; dates with something in them get a dot. Everything saves by itself and stays on your PC.
+
+<img src="docs/images/calendar.png" alt="Calendar under the island: January 2027 with the 14th selected, its note, and three tasks, one done">
+
 ### Claude Code sessions (optional)
 
 Lists your Claude Code sessions and what each one is doing: working, waiting for your input, or finished. Subagents get their own lines under their session, so you can see what each one is up to, and a session that is waiting on its subagents finishes once, when they are all done. Your plan's usage, the 5-hour and weekly limits, shows at the bottom of the page or in its header. Off by default; turn it on in Settings.
@@ -55,7 +61,7 @@ When a task finishes or Claude needs your input, the closed island shows a small
 - A glass background that blurs the desktop behind the island, like Windows acrylic, tinted by the album art. It follows light and dark mode; a solid background is available in Settings.
 - Spring animations for opening, closing and switching pages. When you swipe, the pages follow your fingers and settle on the next page. A new song slides in from the side you skipped to.
 - A small green dot while an app uses your camera and an orange one while an app uses your microphone, like on a Mac. Hover them to see which apps. A setting also shows them in a tiny notch while the island is closed.
-- Never takes focus from the app you are typing in, lets clicks through while closed, and holds peeks while a fullscreen app or Do Not Disturb is on.
+- Never takes focus from the app you are typing in (only the calendar does, when you open it), lets clicks through while closed, and holds peeks while a fullscreen app or Do Not Disturb is on.
 - Works over fullscreen videos and games too: rest the cursor at the top and the island drops down.
 - Can start with Windows, and keeps itself up to date: through the Microsoft Store, or from GitHub Releases while your PC is idle.
 - About 1.5% of one CPU core when idle.
@@ -83,7 +89,7 @@ The Store version is signed by Microsoft, so it also installs on PCs with Smart 
 > Get-FileHash .\island-setup-<version>.exe -Algorithm SHA256
 > ```
 
-Settings, the shelf and a small timing log are stored in `%APPDATA%\island`. Uninstalling from *Settings > Apps* leaves that folder in place. Use one version at a time: both share that folder, and only one island runs.
+Settings, the shelf, the calendar and a small timing log are stored in `%APPDATA%\island`. Uninstalling from *Settings > Apps* leaves that folder in place. Use one version at a time: both share that folder, and only one island runs.
 
 ## Usage
 
@@ -98,6 +104,7 @@ Settings, the shelf and a small timing log are stored in `%APPDATA%\island`. Uni
 | Go to the player, or to the artist in Spotify | Click the song name, or the artist's name |
 | Add files to the shelf | Drop them on the island |
 | Use a file from the shelf | Drag it into any app, or double-click to open it |
+| Open the calendar | Click the calendar button at the top right; <kbd>Esc</kbd> or a click elsewhere closes it |
 | Pin the island open | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd> |
 | Answer Claude Code's permission prompt | Allow, Always allow or Deny on its peek, or on the Claude Code page |
 | Go to the Claude Code session that needs you | Click its peek, or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>J</kbd> |
@@ -155,7 +162,7 @@ flowchart LR
   ctl["islandctl.exe<br/>Claude Code hooks, window focus"] -- "named pipe" --> main
 ```
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) covers the design in detail: the window and input handling, glass rendering, the media bridge and the song and artist links, the equalizer, swiping, the shelf, the Claude Code hooks, the settings file and the IPC channels.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) covers the design in detail: the window and input handling, glass rendering, the media bridge and the song and artist links, the equalizer, swiping, the shelf, the calendar, the Claude Code hooks, the settings file and the IPC channels.
 
 ## Build from source
 

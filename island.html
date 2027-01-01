@@ -5,10 +5,12 @@
 <style>
   @property --fade-in { syntax: '<length>'; inherits: true; initial-value: 0px; }
   :root {
-    /* Expanded size: must match SHAPE_W / SHAPE_H / SHELF_H in main.js */
+    /* Expanded size: must match SHAPE_W / SHAPE_H in main.js */
     --w: 380px;
     --h: 140px;
-    --shelf-h: 76px;
+    /* The calendar under it: must match CALENDAR_H in main.js */
+    --cal-gap: 8px;
+    --cal-h: 244px;
     /* Collapsed size: a sliver tucked into the top edge */
     --cw: 150px;
     --ch: 0px;
@@ -37,6 +39,7 @@
     --eq-top: #ffffff;
     --eq-bottom: rgba(255, 255, 255, 0.55);
     --divider: rgba(255, 255, 255, 0.08);
+    --cal-gap-ring: #2c2c30; /* between today's fill and its ring */
     /* Live-activity status colors */
     --ok: #30d158;
     --warn: #ff9f0a;
@@ -72,6 +75,7 @@
     --eq-top: #1c1c1e;
     --eq-bottom: rgba(28, 28, 30, 0.5);
     --divider: rgba(0, 0, 0, 0.08);
+    --cal-gap-ring: #f4f4f6;
   }
   html, body {
     margin: 0; height: 100%; overflow: hidden;
@@ -619,6 +623,90 @@
   }
   .act-empty small { font-size: 11.5px; color: var(--label-3); }
   .act-none .act-empty { display: flex; }
+
+  /* ===== Calendar ===== */
+  /* Its button, in the corner strip right of the camera/mic dots, on every page */
+  #calBtn { position: absolute; top: 4px; right: 3px; z-index: 2; width: 20px; height: 20px; color: var(--label-3); }
+  #calBtn:hover, #calBtn.on { color: var(--label); }
+  #calBtn.on { background: var(--hover); }
+  #calBtn svg { width: 13px; height: 13px; }
+  .cal svg, #calBtn svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* The popover hangs under the island and grows with the same spring. Like .shape it
+     only clips and catches the mouse: the canvas paints it, reading its size. */
+  .cal {
+    position: absolute; top: calc(var(--h) + var(--cal-gap)); left: 50%;
+    width: var(--w); height: 0; transform: translateX(-50%);
+    border-radius: 20px; overflow: hidden; /* must match CAL_R in the script */
+    transition: height var(--dur-close) var(--ease-close);
+  }
+  .open .cal.on { height: var(--cal-h); transition: height var(--dur-open) var(--ease-open); }
+  .cal-in {
+    position: absolute; inset: 0 0 auto; height: var(--cal-h); padding: 10px 12px; box-sizing: border-box;
+    display: flex; opacity: 0; filter: blur(6px);
+    transition: opacity 110ms ease, filter 110ms ease;
+  }
+  .open .cal.on .cal-in { opacity: 1; filter: none; transition: opacity 240ms ease 90ms, filter 240ms ease 90ms; }
+  .cal button { flex: none; width: 22px; height: 22px; color: var(--label-2); }
+  .cal button:hover { color: var(--label); }
+  .cal button svg { width: 12px; height: 12px; }
+  .cal :focus-visible, #calBtn:focus-visible { outline: 1.5px solid var(--label-2); outline-offset: -1.5px; }
+
+  /* Left: the month */
+  .cal-month { flex: none; width: 175px; padding-right: 12px; border-right: 1px solid var(--divider); }
+  .cal-head { display: flex; align-items: center; height: 24px; }
+  .cal-head strong { flex: 1; min-width: 0; padding-left: 5px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #calToday svg { fill: currentColor; stroke: none; width: 8px; height: 8px; }
+  .cal-week, .cal-days { display: grid; grid-template-columns: repeat(7, 25px); }
+  .cal-week { height: 20px; align-items: center; font-size: 10.5px; color: var(--label-3); text-align: center; }
+  .cal .cal-days button {
+    position: relative; width: 25px; height: 29px; border-radius: 9px;
+    font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--label);
+  }
+  .cal-days button span { display: grid; place-items: center; width: 21px; height: 21px; margin-top: -5px; border-radius: 50%; }
+  .cal-days button:hover { background: none; }
+  .cal-days button:hover span { background: var(--hover); }
+  .cal .cal-days .other { color: var(--label-3); }
+  /* Selected: a ring. Today: filled. Both: filled, with the ring around it. */
+  .cal-days .sel span { box-shadow: 0 0 0 1.5px var(--label-2); }
+  .cal .cal-days .today span { background: var(--fill); color: var(--on-fill); font-weight: 600; }
+  .cal-days .today.sel span { box-shadow: 0 0 0 1.5px var(--cal-gap-ring), 0 0 0 3px var(--label-2); }
+  /* Something is saved on this date */
+  .cal-days .has::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 50%; background: var(--accent); }
+
+  /* Right: the selected date's note and tasks */
+  .cal-day { flex: 1; min-width: 0; padding-left: 12px; display: flex; flex-direction: column; }
+  .cal-day input, .cal-day textarea {
+    all: unset; box-sizing: border-box; min-width: 0; font-size: 12px; line-height: 16px;
+    color: var(--label); user-select: text; cursor: text;
+  }
+  .cal-day ::placeholder { color: var(--label-3); }
+  #calNote {
+    flex: none; width: 100%; height: 76px; padding: 6px 8px; border-radius: 9px; background: var(--hover);
+    white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; scrollbar-width: none;
+  }
+  /* Two clicks, like clearing the shelf */
+  .cal #calClear.arm { width: auto; padding: 0 9px; border-radius: 11px; background: var(--press); color: var(--label); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+  #calClear .lbl, #calClear.arm svg { display: none; }
+  #calClear.arm .lbl { display: inline; }
+  #calClear[hidden] { display: none; }
+  .cal-tasks-head { display: flex; align-items: baseline; gap: 6px; flex: none; height: 16px; margin-top: 8px; padding-left: 2px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+  .cal-tasks-head span { flex: 1; text-align: right; font-size: 11px; font-weight: 400; color: var(--label-3); font-variant-numeric: tabular-nums; }
+  #calTasks { flex: 1; min-height: 0; margin: 2px 0; overflow-y: auto; scrollbar-width: none; }
+  #calTasks:empty::before { content: "No tasks for this day"; display: block; padding: 6px 2px; font-size: 11.5px; color: var(--label-3); }
+  .cal-task { display: flex; align-items: center; gap: 6px; height: 24px; }
+  .cal-task .tick { width: 15px; height: 15px; margin-left: 2px; box-sizing: border-box; border: 1.5px solid var(--label-2); }
+  .cal-task .tick svg { width: 9px; height: 9px; stroke-width: 2; opacity: 0; color: var(--on-fill); }
+  .cal-task.done .tick { background: var(--fill); border-color: transparent; }
+  .cal-task.done .tick svg { opacity: 1; }
+  .cal-task input { flex: 1; text-overflow: ellipsis; }
+  .cal-task.done input:not(:focus) { color: var(--label-3); text-decoration: line-through; }
+  .cal-task .x { width: 18px; height: 18px; opacity: 0; }
+  .cal-task .x svg { width: 8px; height: 8px; stroke-width: 2.2; }
+  .cal-task:hover .x, .cal-task:focus-within .x { opacity: 1; }
+  .cal-add { flex: none; display: flex; align-items: center; height: 26px; padding: 0 3px 0 8px; border-radius: 9px; background: var(--hover); }
+  .cal-add input { flex: 1; height: 100%; }
+  @media (prefers-reduced-motion: reduce) { .cal, .open .cal.on { transition: none; } }
 </style>
 </head>
 <body class="idle no-claude">
@@ -629,6 +717,7 @@
       <div class="content">
         <div class="dots"><button id="dot0" title="Music"></button><button id="dot1" title="Shelf"></button><button id="dot2" title="Claude Code"></button></div>
         <div class="privacy" id="privacy"><i class="pdot off" id="pdotCam"></i><i class="pdot mic off" id="pdotMic"></i><span class="ptip" id="ptip"></span></div>
+        <button id="calBtn" title="Calendar" aria-expanded="false"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2.5"/><path d="M2 6.8h12M5.3 1.5v2.6M10.7 1.5v2.6"/></svg></button>
         <div class="banner" id="banner"></div>
         <div class="pages" id="pages">
         <section class="pg" id="pgMusic">
@@ -726,6 +815,33 @@
       </div>
     </div>
   </div>
+  <div class="cal" id="cal" role="dialog" aria-label="Calendar" inert>
+    <div class="cal-in">
+      <div class="cal-month">
+        <div class="cal-head">
+          <strong id="calTitle" aria-live="polite"></strong>
+          <button id="calPrev" title="Previous month"><svg viewBox="0 0 12 12"><path d="M7.5 2.5 4 6l3.5 3.5"/></svg></button>
+          <button id="calToday" title="Today"><svg viewBox="0 0 8 8"><circle cx="4" cy="4" r="3"/></svg></button>
+          <button id="calNext" title="Next month"><svg viewBox="0 0 12 12"><path d="M4.5 2.5 8 6 4.5 9.5"/></svg></button>
+        </div>
+        <div class="cal-week" id="calWeek" aria-hidden="true"></div>
+        <div class="cal-days" id="calDays"></div>
+      </div>
+      <div class="cal-day">
+        <div class="cal-head">
+          <strong id="calDate"></strong>
+          <button id="calClear" title="Delete note" hidden><svg viewBox="0 0 12 12"><path d="M2 3.2h8M4.7 3V1.8h2.6V3M3 3.2l.5 7h5l.5-7"/></svg><span class="lbl">Delete note</span></button>
+        </div>
+        <textarea id="calNote" maxlength="10000" placeholder="No note yet. Write one…" aria-label="Note" spellcheck="false"></textarea>
+        <div class="cal-tasks-head">Tasks<span id="calCount"></span></div>
+        <div id="calTasks"></div>
+        <form class="cal-add" id="calAdd">
+          <input id="calNew" maxlength="300" placeholder="Add a task" aria-label="New task" autocomplete="off" spellcheck="false">
+          <button title="Add"><svg viewBox="0 0 12 12"><path d="M6 2v8M2 6h8"/></svg></button>
+        </form>
+      </div>
+    </div>
+  </div>
 <script src="paging.js"></script>
 <script src="next-scroll.js"></script>
 <script>
@@ -778,6 +894,7 @@
   const R = 32;            // bottom corner radius, matches --r
   const EAR = 14;          // concave curve joining the island to the screen edge
   const SHAPE_H = 140;     // matches --h
+  const CAL_R = 20;        // corner radius of the calendar, matches .cal
   const BLUR = 22;         // blur radius in CSS px
   // Acrylic layers. "transparency" (0..100, from settings) thins the
   // luminosity and tint layers so more of the backdrop shows through.
@@ -846,7 +963,7 @@
   let glassReadyAt = 0;
   let stopTimer = null;
 
-  let running = false, dirty = true, lastW = -1, lastH = -1;
+  let running = false, dirty = true, lastW = -1, lastH = -1, lastCalH = 0;
 
   function sizeCanvas() {
     dpr = window.devicePixelRatio || 1;
@@ -891,12 +1008,17 @@
     return p;
   }
 
-  function draw(w, h) {
+  const calEl = $('cal');
+
+  // c: the calendar's rectangle in the window. Part of the same path, so it gets the
+  // same glass, tint, shadow and edge.
+  function draw(w, h, c) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, innerWidth, innerHeight);
     if (w < 1 || h < 0.5) return;
     const m = material();
     const path = notchPath(innerWidth / 2, w, h);
+    if (c.height >= 0.5) path.roundRect(c.left, c.top, c.width, c.height, Math.min(CAL_R, c.height / 2));
     const openness = Math.min(1, h / SHAPE_H);
     // The camera/mic notch is the material's opaque fill: no glass (capture may
     // still be up for 4 s after a close, and would freeze its last frame there)
@@ -955,14 +1077,14 @@
       window.island.diag(`frame gap ${Math.round(now - prevFrame)} ms (${document.visibilityState})`);
     }
     prevFrame = now;
-    const r = islandEl.getBoundingClientRect();
+    const r = islandEl.getBoundingClientRect(), c = calEl.getBoundingClientRect();
     if (stepSongTint(now)) dirty = true;
     else tintAt = 0;
-    if (dirty || r.width !== lastW || r.height !== lastH) {
+    if (dirty || r.width !== lastW || r.height !== lastH || c.height !== lastCalH) {
       dirty = false;
       still = 0;
-      lastW = r.width; lastH = r.height;
-      draw(r.width, r.height);
+      lastW = r.width; lastH = r.height; lastCalH = c.height;
+      draw(r.width, r.height, c);
     } else {
       still++;
     }
@@ -1464,6 +1586,7 @@
       body.classList.remove('open');
       clearInterval(progressTimer);
       nextSong.disarm();
+      calendar.close();
       dragDepth = 0;
       setDragOver(false); // a drag that left without a dragleave
       setSelecting(false);
@@ -1541,10 +1664,16 @@
   let draggingOut = false; // our own drag-out passing back over the island
   let page = 0;            // 0 = music, 1 = shelf, 2 = Claude Code (when it's on)
   let activityBadge = { n: 0, warn: false }; // set by activity-view.js
+  const calendar = { open: false, close() {} }; // calendar-view.js
 
-  // The island keeps its size: the shelf is a page, not an extra row.
+  // How far down main gives the window the mouse. The island keeps its size (the shelf
+  // is a page, not an extra row); only the calendar adds to it.
+  function reportShape() {
+    window.island.shapeSize(calendar.open ? calEl.offsetTop + calEl.firstElementChild.offsetHeight : SHAPE_H);
+  }
+
   function updateShelfSize() {
-    window.island.shapeSize(SHAPE_H);
+    reportShape();
     body.classList.toggle('shelf-empty', shelfItems.length === 0);
     $('shelfCount').textContent = selecting ? `${selected.size} selected`
       : shelfItems.length ? `${shelfItems.length} ${shelfItems.length === 1 ? 'file' : 'files'}` : 'empty';
@@ -1861,5 +1990,7 @@
 <script src="spotify-view.js"></script>
 <script src="activity-rows.js"></script>
 <script src="activity-view.js"></script>
+<script src="calendar-dates.js"></script>
+<script src="calendar-view.js"></script>
 </body>
 </html>

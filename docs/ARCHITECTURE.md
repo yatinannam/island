@@ -24,7 +24,7 @@ flowchart LR
     tick["Cursor poller<br/>16 ms tick"]
     win["Island window manager<br/>click-through + hit-testing"]
     tray["Tray + settings flyout"]
-    store["Settings + shelf stores<br/>%APPDATA%\\island"]
+    store["Settings, shelf and<br/>calendar stores<br/>%APPDATA%\\island"]
     bridge["MediaHelper<br/>(media/helper.js)"]
     hub["Activity hub<br/>(activity/hub.js)"]
     cap["desktopCapturer<br/>source lookup"]
@@ -32,6 +32,7 @@ flowchart LR
   subgraph island["island.html (renderer)"]
     canvas["Canvas: notch path,<br/>shadow, glass"]
     pages["Pages: Music | Shelf | Claude Code"]
+    cal["Calendar popover"]
   end
   settingsR["settings.html (renderer)"]
   smtc["smtc.exe (C#)<br/>Windows media sessions,<br/>camera and mic use"]
@@ -50,8 +51,8 @@ flowchart LR
 
 | Process or window | Role |
 |---|---|
-| **Main** (`main.js`) | Polls the cursor, opens and closes the island, switches click-through, and owns the tray, settings, shelf store, media helper, artist lookup, activity hub and updater. |
-| **Island window** (`island.html`, `preload.js`) | Frameless, transparent, always on top, `focusable: false`, `backgroundThrottling: true`, `setContentProtection(true)`. Draws the notch on a canvas and hosts the pages. |
+| **Main** (`main.js`) | Polls the cursor, opens and closes the island, switches click-through, and owns the tray, settings, shelf and calendar stores, media helper, artist lookup, activity hub and updater. |
+| **Island window** (`island.html`, `preload.js`) | Frameless, transparent, always on top, `focusable: false` (except while the calendar is open), `backgroundThrottling: true`, `setContentProtection(true)`. Draws the notch on a canvas and hosts the pages and the calendar. |
 | **Settings flyout** (`settings.html`, `settings-preload.js`) | A 360 px frameless window with `backgroundMaterial: 'acrylic'`, placed like Windows' own tray flyouts. Hides when it loses focus. |
 | **`smtc.exe`** (`media/smtc.cs`) | Child process that bridges the WinRT media APIs and reports which apps use the camera and microphone. Exits when its stdin closes. |
 | **`islandctl.exe`** (`activity/islandctl.cs`) | Run by Claude Code hooks. Main also runs it briefly to read the foreground window and the Do Not Disturb state, to bring a terminal to the front, and to bring the music player forward when the song name is clicked (`activate`). |
@@ -60,7 +61,7 @@ All renderers use Electron's defaults: `contextIsolation: true`, `sandbox: true`
 
 ## The island window
 
-**Geometry (DIP).** The shape is 380×140. The window is 476×264: 48 px of horizontal padding and enough bottom padding for the spring overshoot, the 14 px concave ears and the drop shadow. It sits at the top center of the display under the cursor. Electron creates a frameless transparent window a few DIP wider than requested, so the bounds are set again after creation. The notch path's top edge runs 2 px above the window; on y = 0, anti-aliasing leaves the first pixel row partly transparent.
+**Geometry (DIP).** The shape is 380×140. The window is 476×440: room for the calendar under the shape (8 px gap + 244 px), 48 px of horizontal padding and enough bottom padding for the spring overshoot, the 14 px concave ears and the drop shadow. It sits at the top center of the display under the cursor. Electron creates a frameless transparent window a few DIP wider than requested, so the bounds are set again after creation. The notch path's top edge runs 2 px above the window; on y = 0, anti-aliasing leaves the first pixel row partly transparent.
 
 **Lifecycle and input.** The window is shown on the first open and then stays where it is, fully transparent and click-through while closed. It is not hidden, because of how Chromium handles input on Windows: when a window is hidden while Chromium still considers the page visible, Chromium hides its input child window (`Chrome_RenderWidgetHostHWND`) and only shows it again on the page-shown path. Clicks then reach the top-level window, which answers `WM_MOUSEACTIVATE` with `MA_NOACTIVATEANDEAT` (the window cannot be activated), so the button-down is discarded. Windows hides the window on its own too: display off in Modern Standby, the lock screen, a fully covering window. Keeping `backgroundThrottling` on lets Chromium see those as the page being hidden and shown, so input survives sleep. Hiding the window on close may work again with this setting but has not been re-tested.
 
@@ -191,6 +192,33 @@ A shelf with more files than fit scrolls sideways, and a long session list scrol
 - **Drag out.** The renderer cancels Chromium's `dragstart` and asks the main process to call `webContents.startDrag({ files, icon })`. That is a real `CF_HDROP` data object, so the target decides between copy and move as it does for an Explorer drag.
 - **Multi-select.** A 400 ms long press without moving, or Ctrl+click, starts selecting; clicks select and deselect; dragging a selected file drags all selected files. *Done*, a drag out or closing the island ends it. Moving within the first 400 ms starts an ordinary drag of one file.
 
+## Calendar
+
+A button in the island's top-right corner, the same on every page, opens a popover under the island: a month on the left, the selected date's note and tasks on the right.
+
+| File | Responsibility |
+|---|---|
+| `calendar-dates.js` | Date rules, no DOM: `YYYY-MM-DD` keys, month grid, leap years. Used by the page, by `calendar.js` and by the tests. |
+| `calendar.js` | The store, main process only: loads, validates, changes and saves. |
+| `calendar-view.js` | Draws the month and the date, sends each change, and decides when the popover closes. |
+
+- **Drawing.** `#cal` is a sibling of `.island` and grows with the same springs. The canvas adds its rectangle to the notch's path, so glass, tint, edge and shadow are the island's own. The 42 date buttons and the task rows are made once and changed in place, so an answer from main never takes the focus from a field being edited.
+- **Mouse.** While it is open the page reports a taller `shape-size` (392 instead of 140), which is all the click-through logic needs. Closing the island resets it.
+- **Keyboard.** It is the only part of the island that is typed in, so the window is focusable only while it is open: `calendar-state` makes main remember the foreground window, `setFocusable(true)` and focus the island. On close main calls `setFocusable(false)`, which makes Electron activate the next topmost window (the taskbar), and then gives the focus back through `islandctl focus`.
+- **Staying open.** While a text field has the focus (`typing`), the island doesn't close when the mouse leaves, and unlike `hold` it does not take the mouse out there. Escape, the button, a click elsewhere on the island, another window taking the focus, or the island closing ends it. Each of them saves what was being edited first.
+- **Saving.** Tasks are sent at once; a note 400 ms after the last key, and on blur, on a date change, on close and when the page goes away. Main writes synchronously to `calendar.json.tmp` and renames it, only when something changed. A failed write is tried again every 2 s and at quit.
+
+  ```json
+  {
+    "2027-01-14": {
+      "note": "Ferry leaves at 18:40",
+      "tasks": [{ "id": "uuid", "text": "Book the cabin", "completed": true }]
+    }
+  }
+  ```
+
+  The file is `%APPDATA%\island\calendar.json`; a date with nothing in it is left out. Limits: 10,000 characters a note, 300 a task, 100 tasks a date. A missing file is an empty calendar. A damaged one is renamed to `calendar.damaged-<time>.json` and a new one started. One that can't be read (locked) is tried again on the next use, and nothing is written before that.
+
 ## Claude Code sessions
 
 The feature is on while island's hooks are in Claude Code's settings (`activity/claude-hooks.js`, which follows `CLAUDE_CONFIG_DIR`). When it is off, the hub and its pipe do not run, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>J</kbd> is not registered, and the Claude Code page is not shown. The state is read again at startup, on each open of the island or the flyout, and after the switch changes.
@@ -297,7 +325,11 @@ Island window (`preload.js`, `window.island`):
 | renderer → main | `open-player` / `open-artist` | none / index into the media state's `artists` |
 | main → renderer | `privacy` | `{ cam: string[], mic: string[], closed }` (also in `snapshot`) |
 | renderer → main | `hold` | `boolean` (progress-bar drag) |
-| renderer → main | `shape-size` | island height for hit-testing |
+| renderer → main | `shape-size` | height for hit-testing: the island, with the calendar while it is open |
+| renderer → main | `calendar-state` | `open`, `editing` (booleans): may the window have the keyboard, is a text field in use |
+| renderer → main (invoke) | `calendar-range` | first and last date; returns `{ date: { note, tasks: [{ id, text, completed }] } }` |
+| renderer → main (invoke) | `calendar-note` | date, text |
+| renderer → main (invoke) | `calendar-task-add` / `calendar-task-set` / `calendar-task-remove` | date, text / date, id, `{ text?, completed? }` / date, id. Like `calendar-note`, each returns the date's entry, or `null` when refused |
 | renderer → main | `shelf-add` / `shelf-add-data` | `string[]` / `{ name, bytes }` |
 | renderer → main | `shelf-remove` / `shelf-open` / `shelf-clear` / `shelf-drag` | id / id / none / `string[]` |
 | renderer → main | `peek-click` / `peek-dismiss` / `activity-jump` / `activity-dismiss` | session id |
@@ -317,11 +349,13 @@ paging.js                 page swiping: follows the fingers, settles with a spri
 next-scroll.js            whether a scroll is for the songs on Next or for the pages
 spotify-view.js           next song beside Next, like and song facts on the cover
 eq.js                     equalizer bars from system audio loopback
+calendar-view.js          calendar popover: month, note and tasks of a date
+calendar-dates.js         date keys and month grid (page, main process and tests)
 activity-view.js          Claude Code peeks, page, banner and sounds
 activity-rows.js          which subagent lines show under a session (also loads in Node, for tests)
 diag-log.js               island.log: local timings around sleep and slow opens
 edition.js                what differs in the Microsoft Store build
-test/                     node --test (bun run test): islandctl, hub rules, hooks, agent lines, artist list, shelf, Store build
+test/                     node --test (bun run test): islandctl, hub rules, hooks, agent lines, artist list, shelf, calendar, Store build
 activity/hub.js           Claude Code sessions and peek rules (main process, named pipe)
 activity/claude-hooks.js  the Claude Code switch: island's hooks and status line wrapper in Claude Code's settings
 activity/helper.js        compiles and runs islandctl.exe
@@ -330,6 +364,7 @@ settings.html             settings flyout
 settings-preload.js       window.settings bridge
 settings.js               settings store (validation, delayed save)
 shelf.js                  shelf store
+calendar.js               calendar store (calendar.json)
 updater.js                updates from GitHub Releases (check, verified download, silent install)
 icon.js                   tray and app icon renderer
 tray-visibility.js        keeps the tray icon on the taskbar

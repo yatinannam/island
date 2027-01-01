@@ -72,11 +72,11 @@ Launching a second copy without flags opens the settings flyout in the running o
 
 ```powershell
 $electron = '.\node_modules\electron\dist\electron.exe'
-foreach ($s in 'hero', 'music', 'shelf', 'claude', 'ask', 'peek-a', 'peek-b') { & $electron scripts\readme-images.js $s "$env:TEMP\$s.png" }
+foreach ($s in 'hero', 'music', 'shelf', 'calendar', 'claude', 'ask', 'peek-a', 'peek-b') { & $electron scripts\readme-images.js $s "$env:TEMP\$s.png" }
 & $electron scripts\readme-images.js join "$env:TEMP\peek-a.png" "$env:TEMP\peek-b.png" docs\images\peeks.png
 ```
 
-Then copy `hero`, `music`, `shelf` and `claude` (as `claude-code.png`) into `docs/images`. The scenes `store-music`, `store-shelf`, `store-ask` and `store-claude` are the Microsoft Store screenshots.
+Then copy `hero`, `music`, `shelf`, `calendar` and `claude` (as `claude-code.png`) into `docs/images`. The scenes `store-music`, `store-shelf`, `store-ask` and `store-claude` are the Microsoft Store screenshots.
 
 Before opening a PR, check by hand: hover open/close, play/pause/next/seek (click and drag), page swipes (touchpad, both directions, and mouse wheel) and dots, the Claude Code switch on and off, drop in from Explorer, drag out (single, multi-select, drag all), double-click to open, settings flyout, and glass vs. solid. Say in the PR which of these you tested and which you could not.
 

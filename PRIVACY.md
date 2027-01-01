@@ -14,9 +14,10 @@
 | The sound your PC plays, while the island is open and something plays | To move the equalizer bars | No, never recorded. The microphone is never opened |
 | Which apps use the camera or microphone right now | To show the camera and mic dot | No. island never opens the camera or microphone itself |
 | Files you drop on the shelf | To show them and let you drag them out again | Their locations are kept on your PC until you remove them. Images dragged from a browser are stored in island's own folder and deleted when you clear them |
+| Notes and tasks you write in the calendar | To show them on their dates | In a file on your PC (`calendar.json`), until you delete them. They are never sent anywhere |
 | Claude Code sessions, only if you turn *Claude Code* on: project folder names, status, tool names, permission questions and your plan's usage percentages | To show your sessions and let you answer questions | No, only in memory |
 
-Your settings, the shelf list and a small log of times (no titles, file names or Claude Code text) are stored on your PC.
+Your settings, the shelf list and a small log of times (no titles, file names, notes or Claude Code text) are stored on your PC.
 
 ## What leaves your PC
 

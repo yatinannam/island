@@ -20,6 +20,7 @@ const { SpotifyCli } = require('./media/spotify-cli');
 const { SpotifyExtras } = require('./media/spotify-extras');
 const { Settings } = require('./settings');
 const { Shelf } = require('./shelf');
+const { Calendar } = require('./calendar');
 const { trayImage } = require('./icon');
 const { isPromoted, setPromoted } = require('./tray-visibility');
 const { Hub } = require('./activity/hub');
@@ -29,18 +30,18 @@ const { Updater } = require('./updater');
 const { DiagLog } = require('./diag-log');
 const edition = require('./edition');
 
-// Expanded island shape, in DIP. Must match --w / --h / --shelf-h in island.html.
+// Expanded island shape, in DIP. Must match --w / --h in island.html.
 const SHAPE_W = 380;
-const SHAPE_H = 140;        // music only
-const SHELF_H = 76;         // extra height when the file shelf shows
+const SHAPE_H = 140;
+const CALENDAR_H = 8 + 244; // the calendar under it: --cal-gap + --cal-h in island.html
 // Window is bigger than the shape so the spring overshoot, the top "ears"
-// and the shadow are not clipped. Sized for the tallest island once, since
-// the window is never resized or moved (see closeIsland).
+// and the shadow are not clipped. Sized for the island with its calendar once,
+// since the window is never resized or moved (see closeIsland).
 const PAD_X = 48;
 const PAD_B = 48;
 const WIN_W = SHAPE_W + PAD_X * 2;
-const WIN_H = SHAPE_H + SHELF_H + PAD_B;
-let shapeH = SHAPE_H;       // current island height, reported by the renderer
+const WIN_H = SHAPE_H + CALENDAR_H + PAD_B;
+let shapeH = SHAPE_H;       // current height that takes the mouse, reported by the renderer
 
 // Live-activity peek pill. Must match --pw / --ph in island.html.
 const PEEK_W = 300;
@@ -92,6 +93,7 @@ let artistsChecked = false;
 // Next songs, like and song facts from Spotify's own command-line tool, while the island is open.
 const extras = new SpotifyExtras({ cli: new SpotifyCli(), artist: (text) => firstArtist(text, artistIndex) });
 const shelf = new Shelf(app.getPath('userData'));
+const calendar = new Calendar(app.getPath('userData'));
 
 // Chromium marks a window's page hidden while other windows cover it, and
 // then draws no frames: an open waited seconds for its first frame (island.log
@@ -176,6 +178,27 @@ function windowBounds(d) {
     width: WIN_W,
     height: WIN_H,
   };
+}
+
+// Only moves when the display changed: see closeIsland for why the window
+// otherwise stays put.
+function placeWindow(d) {
+  const b = windowBounds(d);
+  const now = win.getBounds();
+  if (b.x !== now.x || b.y !== now.y) win.setBounds(b);
+}
+
+// The display the island is on got another resolution, scaling or place, or is
+// gone: a pinned island, a peek or the camera/mic notch on show goes back to the
+// top center (it stayed off-center until the next open).
+function followDisplay() {
+  sourceIds.clear();
+  if (!current || !win || win.isDestroyed()) return;
+  const find = (d) => d && (screen.getAllDisplays().find((x) => x.id === d.id) || screen.getPrimaryDisplay());
+  current = find(current);
+  peekDisplay = find(peekDisplay);
+  placeWindow(current);
+  if (isOpen || peek) sendCapture(current);
 }
 
 function shapeRect(d) {
@@ -272,7 +295,7 @@ function createWindow() {
     maximizable: false,
     fullscreenable: false,
     skipTaskbar: true,
-    focusable: false,     // never steals focus from the app you are typing in
+    focusable: false,     // never steals focus from the app you are typing in (but see setCalendar)
     hasShadow: false,
     show: false,
     alwaysOnTop: true,
@@ -299,6 +322,7 @@ function createWindow() {
   // Transparent parts never block clicks. The renderer turns mouse input back
   // on while the cursor is over the shape itself.
   win.setIgnoreMouseEvents(true);
+  win.on('blur', () => { typing = false; }); // the page closes the calendar too; never leave the island stuck open
   win.loadFile('island.html');
   let loads = 0;
   win.webContents.on('did-finish-load', () => {
@@ -341,11 +365,7 @@ function openIsland(d, page = 0) {
   isOpen = true;
   leaveSince = 0;
   current = d;
-  // Only move when the display changed: see closeIsland for why the window
-  // otherwise stays put.
-  const b = windowBounds(d);
-  const now = win.getBounds();
-  if (b.x !== now.x || b.y !== now.y) win.setBounds(b);
+  placeWindow(d);
   win.setAlwaysOnTop(true, 'screen-saver'); // re-assert: other topmost windows may sit above us
   sendCapture(d);
   if (!win.isVisible()) win.showInactive(); // first open only
@@ -372,6 +392,8 @@ function closeIsland() {
   pinned = false;
   previewing = false;
   held = false;
+  shapeH = SHAPE_H;
+  setCalendar(false);
   send('island-state', 'closed');
   // The window stays where it is, fully transparent and click-through.
   // Hiding it, or moving it off-screen, after a click made Electron stop
@@ -408,9 +430,7 @@ function showPeek(p) {
     const d = screen.getPrimaryDisplay();
     peekDisplay = d;
     current = d;
-    const b = windowBounds(d);
-    const now = win.getBounds();
-    if (b.x !== now.x || b.y !== now.y) win.setBounds(b);
+    placeWindow(d);
     win.setAlwaysOnTop(true, 'screen-saver');
     sendCapture(d);
     if (!win.isVisible()) win.showInactive();
@@ -501,6 +521,36 @@ function overShape(p, d) {
 // taking the mouse even if the drag wanders outside it.
 let held = false;
 
+// The calendar is the one part of the island that is typed in. Only while it is open
+// (it opens with a click) the window can have the keyboard. Closing it hands the
+// keyboard back to the window that had it: setFocusable(false) gives it to the next
+// topmost window, the taskbar, whoever has it (so the order below matters).
+// typing: a text field of it has the focus, so the island stays open when the mouse
+// moves away. It does not take the mouse then, unlike `held`: a click elsewhere goes
+// where it is meant to, and ends the typing.
+let calendarOpen = false;
+let typing = false;
+let behind = 0; // the window that had the keyboard
+async function setCalendar(open, editing = false) {
+  typing = open && editing;
+  if (open === calendarOpen || !win || win.isDestroyed()) return;
+  calendarOpen = open;
+  log('calendar', open ? 'open' : 'closed');
+  try {
+    if (!open) {
+      const had = win.isFocused(); // false when another window took over: it keeps the keyboard
+      if (win.isFocusable()) win.setFocusable(false);
+      if (had) await ctl.focus(behind);
+      return;
+    }
+    behind = ((await ctl.state()) || {}).fg || 0;
+  } catch (e) { log('islandctl unavailable:', e.message); }
+  if (!calendarOpen || win.isDestroyed()) return; // closed again meanwhile
+  win.setFocusable(true);
+  win.setSkipTaskbar(true); // a focusable window gets a taskbar button
+  win.focus();
+}
+
 function tick() {
   // Ticks come every 16 ms; a long gap means the main process was stopped
   // (standby) or blocked, and the island could not open meanwhile.
@@ -527,7 +577,7 @@ function tick() {
     return;
   }
   if (pinned) return;
-  if (held || inShape(p, current)) {
+  if (held || typing || inShape(p, current)) {
     leaveSince = 0;
   } else if (!leaveSince) {
     leaveSince = Date.now();
@@ -934,7 +984,7 @@ shelf.on('change', () => {
 
 ipcMain.on('shape-size', (_e, h) => {
   const v = Number(h);
-  if (Number.isFinite(v)) shapeH = Math.min(SHAPE_H + SHELF_H, Math.max(SHAPE_H, v));
+  if (Number.isFinite(v)) shapeH = Math.min(SHAPE_H + CALENDAR_H, Math.max(SHAPE_H, v));
 });
 
 ipcMain.on('shelf-add', (_e, paths) => {
@@ -966,6 +1016,16 @@ ipcMain.on('shelf-drag', async (e, ids) => {
   e.sender.startDrag({ file: items[0].path, files: items.map((i) => i.path), icon });
   setTimeout(() => shelf.prune(), 500);
 });
+
+// ---- calendar ----------------------------------------------------------------
+
+// calendar.js checks every argument; a refused one gives null.
+ipcMain.on('calendar-state', (_e, open, editing) => setCalendar(open === true && isOpen, editing === true));
+ipcMain.handle('calendar-range', (_e, from, to) => calendar.range(from, to));
+ipcMain.handle('calendar-note', (_e, date, text) => calendar.setNote(date, text));
+ipcMain.handle('calendar-task-add', (_e, date, text) => calendar.addTask(date, text));
+ipcMain.handle('calendar-task-set', (_e, date, id, patch) => calendar.setTask(date, id, patch));
+ipcMain.handle('calendar-task-remove', (_e, date, id) => calendar.removeTask(date, id));
 
 ipcMain.handle('settings-get', () => settingsPayload());
 
@@ -1088,6 +1148,7 @@ app.whenReady().then(async () => {
     process.argv.includes('--login') ? 'at sign-in' : '', STORE ? 'from the Store' : '');
   settings.load();
   shelf.load();
+  calendar.load();
   theme = await readTheme();
   createWindow();
   createTray();
@@ -1144,12 +1205,12 @@ app.whenReady().then(async () => {
   });
   nativeTheme.on('updated', refreshTheme);
   const displaysChanged = () => {
-    sourceIds.clear();
     if (isOpen) closeIsland();
+    followDisplay();
   };
   screen.on('display-removed', displaysChanged);
   screen.on('display-added', displaysChanged);
-  screen.on('display-metrics-changed', () => sourceIds.clear());
+  screen.on('display-metrics-changed', followDisplay);
 });
 
 app.on('window-all-closed', () => app.quit());
@@ -1158,6 +1219,7 @@ app.on('will-quit', () => {
   media.stop();
   hub.stop();
   settings.save();
+  calendar.flush();
   diag.write('quit');
   diag.flush();
 });

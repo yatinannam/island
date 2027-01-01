@@ -4,7 +4,7 @@
 // Rendered offscreen at 2x; nothing shows on screen.
 //
 //   electron scripts/readme-images.js <scene> <out.png>
-//   scenes: hero, music, shelf, claude, ask (a permission peek with Allow /
+//   scenes: hero, music, shelf, calendar, claude, ask (a permission peek with Allow /
 //   Deny), peek-a, peek-b (the two halves of peeks.png), and `join <a.png> <b.png> <out.png>` to put the halves together.
 //   store-music, store-shelf, store-claude, store-ask: the same scenes as Microsoft
 //   Store screenshots (1536x800, square corners).
@@ -26,6 +26,7 @@ const SCENES = {
   hero: { w: 760, h: 224 },  // at most 768 wide: offscreen windows are clamped to the screen
   music: { w: 720, h: 170 },
   shelf: { w: 720, h: 170 },
+  calendar: { w: 720, h: 420 },
   claude: { w: 720, h: 170 },
   ask: { w: 440, h: 150 },
   'peek-a': { w: 380, h: 72, full: 760, ox: 0 },
@@ -111,6 +112,14 @@ if (process.argv.includes('join')) {
   }));
   ipcMain.on('debug', () => {});
   ipcMain.on('shape-size', () => {});
+  ipcMain.on('calendar-state', () => {});
+  // A month with a few notes, seen from its 14th
+  const task = (text, completed) => ({ id: text, text, completed: !!completed });
+  ipcMain.handle('calendar-range', () => ({
+    '2027-01-06': { note: 'Dentist 9:30', tasks: [] }, '2027-01-20': { note: '', tasks: [task('Renew passport')] },
+    '2027-01-14': { note: 'Ferry leaves at 18:40, pier 3.\nBring the red folder.', tasks: [task('Book the cabin', true), task('Send Ines the demo'), task('Pack the recorder')] },
+    '2027-01-27': { note: 'Studio, all day', tasks: [] },
+  }));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const PAGE_SETUP = `(() => {
@@ -205,16 +214,18 @@ if (process.argv.includes('join')) {
     w.webContents.setZoomFactor(Z);
     const js = (s) => w.webContents.executeJavaScript(s);
     const send = (c, v) => w.webContents.send(c, v);
+    if (scene === 'calendar') await js("calendarDates.today = () => '2027-01-14'; 1");
     await js(PAGE_SETUP);
     await sleep(300);
     await js('setArt(window.__art); ' + (scene === 'shelf' ? 'renderShelf(window.__shelf);' : '') + ' 1');
     if (claudeOn) send('activity', { connected: 'on', sessions, questions, usage: scene === 'claude' ? usage : null, usagePos: 'bottom' });
     send('capture', { sourceId: 'wallpaper', display: { x: 0, y: 0, width: W, height: H }, window: { x: 0, y: 0, width: W, height: H } });
     await sleep(300);
-    const pageFor = { hero: 0, music: 0, shelf: 1, claude: 2 };
+    const pageFor = { hero: 0, music: 0, calendar: 0, shelf: 1, claude: 2 };
     if (scene in pageFor) {
       send('open-page', pageFor[scene]);
       send('island-state', 'open');
+      if (scene === 'calendar') { await sleep(600); await js("$('calBtn').click(); document.activeElement.blur(); 1"); }
     } else {
       send('peek', scene === 'ask'
         ? { key: 3, session: 'a', kind: 'permission', label: 'island', tool: 'Bash', durationMs: 0, chime: false }

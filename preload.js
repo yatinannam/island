@@ -38,6 +38,13 @@ contextBridge.exposeInMainWorld('island', {
   shelfClear: () => ipcRenderer.send('shelf-clear'),
   shelfOpen: (id) => ipcRenderer.send('shelf-open', String(id)),
   shelfDrag: (ids) => ipcRenderer.send('shelf-drag', ids.map(String)),
+  // Calendar: dates are 'YYYY-MM-DD'. Changes resolve to the date's { note, tasks }, or null when refused.
+  calendarState: (open, editing) => ipcRenderer.send('calendar-state', !!open, !!editing), // may the window have the keyboard
+  calendarRange: (from, to) => ipcRenderer.invoke('calendar-range', String(from), String(to)), // { date: { note, tasks } }
+  calendarNote: (date, text) => ipcRenderer.invoke('calendar-note', String(date), String(text)),
+  calendarTaskAdd: (date, text) => ipcRenderer.invoke('calendar-task-add', String(date), String(text)),
+  calendarTaskSet: (date, id, patch) => ipcRenderer.invoke('calendar-task-set', String(date), String(id), { ...patch }), // { text } or { completed }
+  calendarTaskRemove: (date, id) => ipcRenderer.invoke('calendar-task-remove', String(date), String(id)),
   // Live activities (Claude Code)
   onOpenPage: listen('open-page'),
   onPeek: listen('peek'),
